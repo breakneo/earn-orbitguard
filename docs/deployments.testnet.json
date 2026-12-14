@@ -1,0 +1,137 @@
+{
+  "network": "testnet",
+  "protocolVersion": 30,
+  "protocolName": "Bell",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "horizonUrl": "https://horizon-testnet.stellar.org",
+  "deployedAt": "2026-12-14T16:33:03Z",
+  "toolchain": {
+    "sorobanSdk": "30.0.0",
+    "stellarCli": "30.0.1",
+    "wasmTarget": "wasm32v1-none"
+  },
+  "publicAccounts": {
+    "ephemeralDeployer": "GAVGPO4X4FHNALJHOMGP2NQ2JZQHO4D6RS453L6WBACLYRX5GOQISWWI",
+    "nativeXlmSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "testMerchant1": "GCQHI2ZCGF6DRER2QVFDJN5OM6U5MJUKPYPXYZZKPOQD5UDV7N7S7IZA",
+    "testMerchant2": "GD57NMOSYLV3YVNNWK47H7LGUIWMK5N5QQUWMWT3JW7UIHSLVIZEZB6B",
+    "initialAgentEd25519PubKeyHex": "b52d36fb7de78006518b6d910d8f7d07319e77ddb630c9820fa15b0c2c4efc24",
+    "rotatedAgentEd25519PubKeyHex": "8dd6febff8951aea3f69462bbcf4b10ce0b4206fd48938c405bcea339812cbba"
+  },
+  "contracts": {
+    "pqGuardian": {
+      "contractId": "CDHK2DUEM3ZFZCPMRGG3DIZUOPYH6PIBY2NT7U4OFU4F372QILVK4K7G",
+      "wasmHash": "a9f79052a950c0ee0520d40cd82a8da03c53c4501b9fe7c7a31707caad676d32",
+      "wasmSizeBytes": 9847,
+      "fips204Context": "orbitguard-pq-v1",
+      "guardianPublicKeySha256": "7a7492f8fe6bb887611bcada35e598a1dfe035a75b7dc7ee1e48e7e7d5ae25c4",
+      "stellarLabUrl": "https://lab.stellar.org/r/testnet/contract/CDHK2DUEM3ZFZCPMRGG3DIZUOPYH6PIBY2NT7U4OFU4F372QILVK4K7G",
+      "stellarExpertUrl": "https://stellar.expert/explorer/testnet/contract/CDHK2DUEM3ZFZCPMRGG3DIZUOPYH6PIBY2NT7U4OFU4F372QILVK4K7G"
+    },
+    "orbitGuardAccount": {
+      "contractId": "CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC",
+      "wasmHash": "a044ef3d820f61048f3627bc96e4789b2918efcd9ab196c2181b56ce6f2e8bda",
+      "wasmSizeBytes": 28478,
+      "dailyWindowSeconds": 86400,
+      "finalPolicy": {
+        "dailyLimitStroops": "1000000000",
+        "maxPerTxStroops": "250000000",
+        "allowlistedMerchants": [
+          "GCQHI2ZCGF6DRER2QVFDJN5OM6U5MJUKPYPXYZZKPOQD5UDV7N7S7IZA",
+          "GD57NMOSYLV3YVNNWK47H7LGUIWMK5N5QQUWMWT3JW7UIHSLVIZEZB6B"
+        ],
+        "frozen": false,
+        "governanceNonce": 4
+      },
+      "stellarLabUrl": "https://lab.stellar.org/r/testnet/contract/CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC",
+      "stellarExpertUrl": "https://stellar.expert/explorer/testnet/contract/CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC"
+    }
+  },
+  "verifiedTransactions": [
+    {
+      "action": "upload_pq_guardian_wasm",
+      "hash": "b89de5074ec4f9ec9decb3181348fffbb30fad8b9646d67520c68a044bbf0fe3",
+      "ledger": 6248443,
+      "createdAt": "2026-12-14T16:31:08Z",
+      "feeChargedStroops": "15088843",
+      "successful": true,
+      "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/b89de5074ec4f9ec9decb3181348fffbb30fad8b9646d67520c68a044bbf0fe3",
+      "horizonUrl": "https://horizon-testnet.stellar.org/transactions/b89de5074ec4f9ec9decb3181348fffbb30fad8b9646d67520c68a044bbf0fe3"
+    },
+    {
+      "action": "deploy_pq_guardian_with_ml_dsa_65_pubkey",
+      "hash": "879d601a09a844bbdd8d91a5e8d24ff4d1385a5ef8d3c5e71ed528a5cf3e7ff7",
+      "ledger": 6248444,
+      "createdAt": "2026-12-14T16:31:13Z",
+      "feeChargedStroops": "52049492",
+      "successful": true,
+      "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/879d601a09a844bbdd8d91a5e8d24ff4d1385a5ef8d3c5e71ed528a5cf3e7ff7",
+      "horizonUrl": "https://horizon-testnet.stellar.org/transactions/879d601a09a844bbdd8d91a5e8d24ff4d1385a5ef8d3c5e71ed528a5cf3e7ff7"
+    },
+    {
+      "action": "upload_orbitguard_account_wasm",
+      "hash": "3ef340659312f0ce4af353e5b2d10cb76e38fc6c54d8b08d1dfedcd4d095f95e",
+      "ledger": 6248446,
+      "createdAt": "2026-12-14T16:31:23Z",
+      "feeChargedStroops": "48927672",
+      "successful": true,
+      "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/3ef340659312f0ce4af353e5b2d10cb76e38fc6c54d8b08d1dfedcd4d095f95e",
+      "horizonUrl": "https://horizon-testnet.stellar.org/transactions/3ef340659312f0ce4af353e5b2d10cb76e38fc6c54d8b08d1dfedcd4d095f95e"
+    },
+    {
+      "action": "deploy_orbitguard_account",
+      "hash": "ba265835073588ef22668c962e052a4382860ceccc63bd453d53994140646c6c",
+      "ledger": 6248452,
+      "createdAt": "2026-12-14T16:31:53Z",
+      "feeChargedStroops": "162001245",
+      "successful": true,
+      "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/ba265835073588ef22668c962e052a4382860ceccc63bd453d53994140646c6c",
+      "horizonUrl": "https://horizon-testnet.stellar.org/transactions/ba265835073588ef22668c962e052a4382860ceccc63bd453d53994140646c6c"
+    },
+    {
+      "action": "ml_dsa_65_update_policy_nonce_0",
+      "description": "ML-DSA-65 (CAP-87) signed policy update adding testMerchant2 and raising limits to 100 XLM daily / 25 XLM per-tx",
+      "hash": "774a38f821d66c8bd69b19367500e0adb5f94781494bab1e415ceaed94bb87f4",
+      "ledger": 6248457,
+      "createdAt": "2026-12-14T16:32:18Z",
+      "feeChargedStroops": "737036",
+      "successful": true,
+      "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/774a38f821d66c8bd69b19367500e0adb5f94781494bab1e415ceaed94bb87f4",
+      "horizonUrl": "https://horizon-testnet.stellar.org/transactions/774a38f821d66c8bd69b19367500e0adb5f94781494bab1e415ceaed94bb87f4"
+    },
+    {
+      "action": "ml_dsa_65_emergency_freeze_nonce_1",
+      "description": "ML-DSA-65 (CAP-87) signed emergency freeze blocking all agent spend",
+      "hash": "80242c56031740c2873caa66e6ba989f6529e99093380824c35d1d84423b5631",
+      "ledger": 6248460,
+      "createdAt": "2026-12-14T16:32:33Z",
+      "feeChargedStroops": "14438",
+      "successful": true,
+      "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/80242c56031740c2873caa66e6ba989f6529e99093380824c35d1d84423b5631",
+      "horizonUrl": "https://horizon-testnet.stellar.org/transactions/80242c56031740c2873caa66e6ba989f6529e99093380824c35d1d84423b5631"
+    },
+    {
+      "action": "ml_dsa_65_unfreeze_nonce_2",
+      "description": "ML-DSA-65 (CAP-87) signed unfreeze restoring normal policy-constrained agent operation",
+      "hash": "efc1b61f295282c4b047e214721255ec26a00646dc4e0b8ae3f16b1528319f07",
+      "ledger": 6248463,
+      "createdAt": "2026-12-14T16:32:48Z",
+      "feeChargedStroops": "14419",
+      "successful": true,
+      "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/efc1b61f295282c4b047e214721255ec26a00646dc4e0b8ae3f16b1528319f07",
+      "horizonUrl": "https://horizon-testnet.stellar.org/transactions/efc1b61f295282c4b047e214721255ec26a00646dc4e0b8ae3f16b1528319f07"
+    },
+    {
+      "action": "ml_dsa_65_rotate_agent_key_nonce_3",
+      "description": "ML-DSA-65 (CAP-87) signed Ed25519 agent key rotation revoking initial key and activating new key",
+      "hash": "8ba45e980d026e07e0e27129b511d828450bbc884d4169e9c6771fd763c60654",
+      "ledger": 6248466,
+      "createdAt": "2026-12-14T16:33:03Z",
+      "feeChargedStroops": "14784",
+      "successful": true,
+      "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/8ba45e980d026e07e0e27129b511d828450bbc884d4169e9c6771fd763c60654",
+      "horizonUrl": "https://horizon-testnet.stellar.org/transactions/8ba45e980d026e07e0e27129b511d828450bbc884d4169e9c6771fd763c60654"
+    }
+  ]
+}

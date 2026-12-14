@@ -5,6 +5,7 @@ build/
 .next/
 target/
 *.wasm
+test_snapshots/
 
 # Local env & keys (NEVER commit secrets!)
 .env
