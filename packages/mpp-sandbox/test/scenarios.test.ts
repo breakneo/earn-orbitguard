@@ -335,7 +335,24 @@ describe("OrbitGuard Sandbox 4-Scenario Orchestration API (/api/demo/run-scenari
     expect(s4.policyError?.code).toBe("ACCOUNT_FROZEN");
     expect(s4.afterState?.frozen).toBe(true);
 
-    // Rotate + Unfreeze
+    // Clicking allowed_payment while frozen surfaces ACCOUNT_FROZEN #1
+    const sBlockedWhileFrozen = await run({
+      scenario: "allowed_payment",
+      amountXlm: "1.5",
+    });
+    expect(sBlockedWhileFrozen.passed).toBe(false);
+    expect(sBlockedWhileFrozen.policyError?.code).toBe("ACCOUNT_FROZEN");
+    expect(sBlockedWhileFrozen.policyError?.contractErrorNumber).toBe(1);
+
+    // Combined Rotate + Unfreeze restores active service and tracks revoked key
+    const sRotAndUnf = await run({ scenario: "pq_rotate_and_unfreeze" });
+    expect(sRotAndUnf.passed).toBe(true);
+    expect(sRotAndUnf.status).toBe("GOVERNANCE_CONFIRMED");
+    expect(sRotAndUnf.afterState?.frozen).toBe(false);
+    expect(sRotAndUnf.secondaryTxHashes?.length).toBe(1);
+    expect(sRotAndUnf.policyError?.code).toBe("INVALID_AGENT_SIG");
+
+    // Standalone Rotate + Unfreeze still work
     const sRot = await run({ scenario: "pq_rotate_agent" });
     expect(sRot.passed).toBe(true);
     expect(sRot.status).toBe("GOVERNANCE_CONFIRMED");
@@ -344,16 +361,18 @@ describe("OrbitGuard Sandbox 4-Scenario Orchestration API (/api/demo/run-scenari
     expect(sUnf.passed).toBe(true);
     expect(sUnf.afterState?.frozen).toBe(false);
 
-    // State endpoint reflects activity log + sessions
+    // State endpoint reflects activity log + sessions + revoked keys
     const stateRes = await fetch(`${running.url}/api/account/state`);
     expect(stateRes.status).toBe(200);
     const stateJson = (await stateRes.json()) as {
       ok: boolean;
+      revokedAgentKeys: string[];
       recentActivity: unknown[];
       streamSessions: unknown[];
     };
     expect(stateJson.ok).toBe(true);
-    expect(stateJson.recentActivity.length).toBeGreaterThanOrEqual(6);
+    expect(stateJson.revokedAgentKeys.length).toBeGreaterThanOrEqual(2);
+    expect(stateJson.recentActivity.length).toBeGreaterThanOrEqual(7);
     expect(stateJson.streamSessions.length).toBe(1);
   });
 });

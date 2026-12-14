@@ -25,6 +25,9 @@ async function main(): Promise<void> {
     allowlistedMerchant: env.allowlistedMerchant,
     untrustedMerchant: env.untrustedMerchant,
     orbitGuardClient: env.orbitGuardClient,
+    mode: env.mode,
+    guardianPublicKeySha256: env.guardianKeypair?.publicKeySha256Hex,
+    provisioningTransactions: env.provisioningTransactions,
     demoSigners: {
       agentKeypair: env.agentKeypair,
       feePayerKeypair: env.feePayerKeypair,

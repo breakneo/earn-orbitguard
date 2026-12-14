@@ -94,7 +94,7 @@ export async function pollTransaction(
 export async function fundTestnetAccountViaFriendbot(
   publicKey: string,
   friendbotUrl: string = TESTNET_FRIENDBOT_URL,
-  maxAttempts = 3,
+  maxAttempts = 5,
 ): Promise<{ publicKey: string; alreadyFunded: boolean }> {
   const url = `${friendbotUrl}?addr=${encodeURIComponent(publicKey)}`;
   let lastError: unknown;
