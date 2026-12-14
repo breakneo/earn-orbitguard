@@ -1,0 +1,21 @@
+# Dependencies & builds
+node_modules/
+dist/
+build/
+.next/
+target/
+*.wasm
+
+# Local env & keys (NEVER commit secrets!)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.stellar/identity/
+
+# OS & Editor
+.DS_Store
+*.log
+.vscode/
+.idea/
