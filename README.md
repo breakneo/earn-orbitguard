@@ -6,13 +6,13 @@
 
 ## Status
 
-- **M1 (Completed)**: Protocol 30 Soroban Rust contracts (`pq-guardian` + `orbitguard-account`), comprehensive unit / integration / CAP-71 / CAP-87 / property tests, GitHub Actions CI, and live Stellar Testnet deployment with verified on-chain ML-DSA-65 governance transactions.
-- **M2 (Next)**: TypeScript SDK (`@stellar/stellar-sdk 17.4.0` + `@noble/post-quantum` + `@stellar/mpp`) and live local MPP payment sandbox.
-- **M3–M4 (Planned)**: Interactive Strategy Console (`apps/console`) and clean-room judge packaging.
+- **M1 (Completed)**: Protocol 30 Soroban Rust contracts (`pq-guardian` + `orbitguard-account`), 22 unit / integration / CAP-71 / CAP-87 / property tests, GitHub Actions CI, and live Stellar Testnet deployment with verified on-chain ML-DSA-65 governance transactions.
+- **M2 (Completed)**: TypeScript SDK (`packages/sdk`, `@stellar/stellar-sdk 17.5.0` + `@noble/post-quantum` ML-DSA-65) and real HTTP 402 MPP Agent Payment Sandbox (`packages/mpp-sandbox`, `mppx` + `@stellar/mpp/charge` wire protocol extended for Soroban custom accounts), 19 offline Vitest tests, Node 22 CI, and live Stellar Testnet 4-scenario + key-rotation E2E verification.
+- **M3–M4 (Next)**: Interactive Strategy Console (`apps/console`) and clean-room judge packaging.
 
-## Architecture (M1 Smart Contracts)
+## Architecture
 
-OrbitGuard splits day-to-day autonomous agent payments from high-privilege governance across two Protocol 30 (`soroban-sdk 30.0.0`) Soroban smart contracts:
+OrbitGuard splits day-to-day autonomous agent payments from high-privilege post-quantum governance across four layers:
 
 1. **`contracts/pq-guardian` (`PqGuardian`) — Protocol 30 CAP-87 ML-DSA-65 Guardian**
    - Uses native Protocol 30 FIPS 204 ML-DSA-65 verification (`env.crypto().ml_dsa_65_verify`) with explicit domain-separation context `orbitguard-pq-v1`.
@@ -29,40 +29,72 @@ OrbitGuard splits day-to-day autonomous agent payments from high-privilege gover
      - **Rolling 24h window budget cap** (`daily_limit`, 86,400s window, overflow-safe `checked_add`, safe under Protocol 30 **CAP-88** equal whole-second consecutive ledger timestamps)
      - **Merchant allowlist** (`allowlist`, O(1) persistent lookup + UI-enumerable list)
      - **Emergency freeze switch** (`frozen`, immediately blocks all agent spend)
-   - Exposes ML-DSA-65 authorized governance (`emergency_freeze`, `unfreeze`, `rotate_agent_key`, `update_policy`, `set_delegate_agent`), read-only state views (`get_config`, `get_policy`, `get_spend_state`, `is_allowlisted`, `get_allowlist`, `get_nonce`), digest preview helpers, and structured Soroban events (`ORBITGRD`).
 
-## Verified Stellar Testnet Deployment (Protocol 30)
+3. **`packages/sdk` (`@orbitguard/sdk`) — Protocol 30 TypeScript SDK**
+   - `@noble/post-quantum` (`ml_dsa65`) keygen, signing, and verification enforcing FIPS 204 context `orbitguard-pq-v1`, plus canonical governance action digest builders verified byte-for-byte against all 6 live Testnet Rust `preview_*_digest` vectors.
+   - `OrbitGuardClient` on `@stellar/stellar-sdk@17.5.0`: live state queries (`getConfig`, `getPolicy`, `getSpendState`, `getAllowlist`, `isAllowlisted`, `getGuardianNonce`, `getSnapshot`), CAP-71 `AddressV2` / `AddressWithDelegates` auth-entry construction & signing, ML-DSA-65 governance execution (`updatePolicy`, `emergencyFreeze`, `unfreeze`, `rotateAgentKey`, `setDelegateAgent`), and XDR `DiagnosticEvent` policy error decoding (`PER_TX_CAP_EXCEEDED`, `DAILY_LIMIT_EXCEEDED`, `MERCHANT_NOT_ALLOWLISTED`, `ACCOUNT_FROZEN`, `INVALID_AGENT_SIG`, etc.).
+   - Pure-TypeScript Testnet contract provisioning from verified M1 Protocol 30 Wasm hashes via `Operation.createCustomContract`.
 
-Full deployment metadata and Horizon links are recorded in [`docs/deployments.testnet.json`](./docs/deployments.testnet.json).
+4. **`packages/mpp-sandbox` (`@orbitguard/mpp-sandbox`) — Real Stellar MPP 402 Sandbox & Agent Runner**
+   - Implements real HTTP `402 Payment Required` (`WWW-Authenticate: Payment` / `Authorization: Payment` / `Payment-Receipt`) negotiation using `mppx` and the official `@stellar/mpp/charge` wire schema, extended for Protocol 30 `@stellar/stellar-sdk@17.5.0` and Soroban custom contract account (`C...`) payers.
+   - Exposes MPP-protected endpoints (`POST /api/market-signal`, `POST /api/stream-inference`, `POST /api/untrusted-vendor`) and M3-ready control APIs (`GET /api/health`, `GET /api/account/state`, `POST /api/demo/run-scenario`).
+
+## Verified Stellar Testnet Deployment & Live E2E Evidence (Protocol 30)
+
+Full deployment metadata, Horizon URLs, and M2 live E2E proof are recorded in [`docs/deployments.testnet.json`](./docs/deployments.testnet.json).
+
+### M1 Base Contracts (Testnet)
 
 | Contract | Testnet Contract ID | Optimized Wasm Hash | Explorer |
 | --- | --- | --- | --- |
 | `pq-guardian` | `CDHK2DUEM3ZFZCPMRGG3DIZUOPYH6PIBY2NT7U4OFU4F372QILVK4K7G` | `a9f79052a950c0ee0520d40cd82a8da03c53c4501b9fe7c7a31707caad676d32` (9,847 B) | [Stellar Lab](https://lab.stellar.org/r/testnet/contract/CDHK2DUEM3ZFZCPMRGG3DIZUOPYH6PIBY2NT7U4OFU4F372QILVK4K7G) · [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDHK2DUEM3ZFZCPMRGG3DIZUOPYH6PIBY2NT7U4OFU4F372QILVK4K7G) |
 | `orbitguard-account` | `CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC` | `a044ef3d820f61048f3627bc96e4789b2918efcd9ab196c2181b56ce6f2e8bda` (28,478 B) | [Stellar Lab](https://lab.stellar.org/r/testnet/contract/CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC) · [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC) |
 
-### Verifiable On-Chain Transactions (Testnet)
+### M2 Live Testnet `pnpm demo:e2e` Verification Run
 
-- **Deploy `pq-guardian`** (ledger `6248444`): [`879d601a...5cf3e7ff7`](https://stellar.expert/explorer/testnet/tx/879d601a09a844bbdd8d91a5e8d24ff4d1385a5ef8d3c5e71ed528a5cf3e7ff7)
-- **Deploy `orbitguard-account`** (ledger `6248452`): [`ba265835...140646c6c`](https://stellar.expert/explorer/testnet/tx/ba265835073588ef22668c962e052a4382860ceccc63bd453d53994140646c6c)
-- **ML-DSA-65 `update_policy`** (nonce `0`, ledger `6248457`, adds merchant & updates caps): [`774a38f8...d94bb87f4`](https://stellar.expert/explorer/testnet/tx/774a38f821d66c8bd69b19367500e0adb5f94781494bab1e415ceaed94bb87f4)
-- **ML-DSA-65 `emergency_freeze`** (nonce `1`, ledger `6248460`, fee `14,438` stroops): [`80242c56...4423b5631`](https://stellar.expert/explorer/testnet/tx/80242c56031740c2873caa66e6ba989f6529e99093380824c35d1d84423b5631)
-- **ML-DSA-65 `unfreeze`** (nonce `2`, ledger `6248463`, fee `14,419` stroops): [`efc1b61f...528319f07`](https://stellar.expert/explorer/testnet/tx/efc1b61f295282c4b047e214721255ec26a00646dc4e0b8ae3f16b1528319f07)
-- **ML-DSA-65 `rotate_agent_key`** (nonce `3`, ledger `6248466`, fee `14,784` stroops): [`8ba45e98...763c60654`](https://stellar.expert/explorer/testnet/tx/8ba45e980d026e07e0e27129b511d828450bbc884d4169e9c6771fd763c60654)
+Deployed ephemeral demo instances from the verified M1 Wasm hashes (`PqGuardian`: [`CBMW3CXJ...UJTH22G`](https://stellar.expert/explorer/testnet/contract/CBMW3CXJLQVKOU22WOH4FAVTLWN7VEHYHEH4XIFVS3ZWLI3UTUJTH22G), `OrbitGuardAccount`: [`CD3AORDI...AXMMDDS`](https://stellar.expert/explorer/testnet/contract/CD3AORDIIYRXO5RT3YIQMNBBN2RVKWVI5EWDMY724LTZXNQQFAXMMDDS)), funded with 50 Testnet XLM SAC (`20` XLM daily cap, `5` XLM per-tx cap), and executed end-to-end over real HTTP 402 MPP:
 
-## Build & Test Locally
+- **Scenario 1 — Allowlisted MPP 402 Charge (`1.5 XLM`)**: `SETTLED` via CAP-71 `AddressV2` → [`7f5b58d1...df82cfe0c`](https://stellar.expert/explorer/testnet/tx/7f5b58d13aee88942a507f8dcbf55acdd4cc117e704304c762b8678df82cfe0c)
+- **Scenario 1b — Metered Stream Inference (`2 × 0.5 XLM` chunks)**: `SETTLED` → [`0efe8eaa...d21c9a2`](https://stellar.expert/explorer/testnet/tx/0efe8eaa9ab35bffc8729fbcdfd2f7861956758c82db258528644d450d21c9a2) & [`eb5482b5...9368b0d`](https://stellar.expert/explorer/testnet/tx/eb5482b5942911fd0723b4bc54cb63de0edc7c251f65f3e4654bc542e9368b0d)
+- **Scenario 2 — Over-Cap Payment (`8 XLM > 5 XLM`)**: `BLOCKED_ON_CHAIN` (`PER_TX_CAP_EXCEEDED`, Contract `#4`, zero funds moved)
+- **Scenario 3 — Non-Allowlisted Vendor (`1 XLM`)**: `BLOCKED_ON_CHAIN` (`MERCHANT_NOT_ALLOWLISTED`, Contract `#6`, zero funds moved)
+- **Scenario 4 — ML-DSA-65 Post-Quantum Freeze & Block**: `emergency_freeze` confirmed (ledger `6248824`) → [`62dfbdfb...696b1de99`](https://stellar.expert/explorer/testnet/tx/62dfbdfbe304279cf2062c6bd9ccc66356b6105658186f49bf0a005696b1de99); immediate follow-up `1 XLM` payment blocked (`ACCOUNT_FROZEN`, Contract `#1`)
+- **Scenario 4b — ML-DSA-65 Rotate Key + Unfreeze + Recovery**: `rotate_agent_key` ([`e296a6df...4276adaf6`](https://stellar.expert/explorer/testnet/tx/e296a6dfd5e54ac598245ab274864a6a65cb830f17d252b77308c2b4276adaf6)) + `unfreeze` ([`69be877b...03a0a085b`](https://stellar.expert/explorer/testnet/tx/69be877bf1155e719194285de9d72c6b028de8b1d2fac394724f7c903a0a085b)); old key blocked (`INVALID_AGENT_SIG`), new rotated key settled `0.5 XLM` ([`d3cfc12f...9fd384a0`](https://stellar.expert/explorer/testnet/tx/d3cfc12f76fcfb92214317d7b47c1e9b70cdbea077062aaef43e72949fd384a0))
+
+## How to Run
 
 ### Prerequisites
-- Rust toolchain `>= 1.92.0` with `wasm32v1-none`, `rustfmt`, and `clippy`:
-  ```sh
-  rustup target add wasm32v1-none
-  rustup component add rustfmt clippy
-  ```
-- [Stellar CLI](https://github.com/stellar/stellar-cli) `>= 30.0.1` (`soroban-sdk 30.0.0` requires `stellar contract build` for Wasm compilation):
-  ```sh
-  brew install stellar-cli
-  ```
+- **Node.js `>= 22.12`** and **`pnpm`** (`corepack enable`) — sufficient for SDK, tests, MPP Sandbox, and live Testnet `pnpm demo:e2e`!
+- *(Optional, for rebuilding Rust smart contracts)* Rust toolchain `>= 1.92.0` (`wasm32v1-none`, `rustfmt`, `clippy`) + [Stellar CLI](https://github.com/stellar/stellar-cli) `>= 30.0.1`.
 
-### Verify
+### 1. Install & Run Offline Unit/Integration Tests
+```sh
+pnpm install
+pnpm typecheck
+pnpm lint
+pnpm test
+```
+
+### 2. Run One-Command Live Stellar Testnet 4-Scenario Demo (`pnpm demo:e2e`)
+No manual keys, trustlines, or `.env` setup required — `pnpm demo:e2e` automatically provisions ephemeral Friendbot-funded Testnet accounts, instantiates fresh `PqGuardian` & `OrbitGuardAccount` contracts from the verified Protocol 30 Wasm hashes, funds the account with Testnet XLM SAC, boots the MPP server, and executes all 4 live Testnet scenarios:
+```sh
+pnpm demo:e2e
+```
+*(Optional: copy `.env.example` to `.env` if you want to connect to your own Testnet keys/contracts. Never commit `.env`.)*
+
+### 3. Run the Persistent MPP Sandbox Server (Ready for M3 Console)
+```sh
+pnpm dev:sandbox
+```
+Exposes CORS-enabled endpoints on `http://127.0.0.1:3042`:
+- `GET /api/health` — live contract IDs, merchant addresses, prices, and on-chain state
+- `GET /api/account/state` — live policy, spend meter, remaining daily budget, allowlist, frozen status, active agent key, and recent activity feed
+- `POST /api/market-signal` — allowlisted MPP 402 Charge endpoint
+- `POST /api/stream-inference` — allowlisted metered chunk endpoint
+- `POST /api/untrusted-vendor` — non-allowlisted MPP 402 Charge endpoint
+- `POST /api/demo/run-scenario` — orchestrates `allowed_payment`, `stream_inference`, `over_budget`, `untrusted_merchant`, `pq_freeze_and_block`, `pq_unfreeze`, and `pq_rotate_agent`
+
+### 4. Verify Soroban Smart Contracts (Rust)
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -71,9 +103,10 @@ stellar contract build
 ```
 
 ## Scope & Honesty Note
-- All smart contract authorization and ML-DSA-65 verification runs natively on Stellar Testnet (Protocol 30 "Bell"). As required by Protocol 30, transaction source accounts and fee payers remain Ed25519; post-quantum ML-DSA-65 protects smart-account governance authorization.
-- Ephemeral Testnet keys were generated outside the repository and funded via Friendbot; no private keys or secrets are stored in this repository.
-- The TypeScript MPP payment sandbox (`M2`) and Web Strategy Console (`M3`) are not yet implemented and will follow in subsequent milestones.
+- All smart contract authorization and ML-DSA-65 verification runs natively on Stellar Testnet (Protocol 30 "Bell"). As required by Protocol 30, outer transaction source accounts and fee payers remain Ed25519; post-quantum ML-DSA-65 protects smart-account governance authorization.
+- **Transparent `@stellar/mpp@0.7.1` Compatibility Note**: `@stellar/mpp@0.7.1`'s default `charge/server` and `charge/client` target `@stellar/stellar-sdk@^15.1.0` XDR methods and reject Soroban custom contract account (`C...`) authorizers in `verify-auth.js`. OrbitGuard reuses the official `@stellar/mpp/charge` wire schema and `mppx` runtime while providing a Protocol 30 `@stellar/stellar-sdk@17.5.0` custom-account credential handler (`packages/mpp-sandbox/src/mpp-method.ts`) so every MPP 402 charge invokes `OrbitGuardAccount.__check_auth` on-chain.
+- Ephemeral Testnet keys are generated at runtime and funded via Friendbot; no private keys or secrets are stored in this repository.
+- The Interactive Strategy Console (`M3`, `apps/console`) will be built in the next milestone.
 
 ## License
 MIT — see [LICENSE](./LICENSE).

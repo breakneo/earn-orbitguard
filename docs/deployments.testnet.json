@@ -133,5 +133,135 @@
       "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/8ba45e980d026e07e0e27129b511d828450bbc884d4169e9c6771fd763c60654",
       "horizonUrl": "https://horizon-testnet.stellar.org/transactions/8ba45e980d026e07e0e27129b511d828450bbc884d4169e9c6771fd763c60654"
     }
-  ]
+  ],
+  "m2LiveE2eVerification": {
+    "executedAt": "2026-12-14T17:01:26.266Z",
+    "completedAt": "2026-12-14T17:03:27.830Z",
+    "command": "pnpm demo:e2e",
+    "toolchain": {
+      "stellarSdk": "17.5.0",
+      "stellarMpp": "0.7.1",
+      "mppx": "0.6.31",
+      "noblePostQuantum": "0.8.0"
+    },
+    "demoContracts": {
+      "pqGuardian": {
+        "contractId": "CBMW3CXJLQVKOU22WOH4FAVTLWN7VEHYHEH4XIFVS3ZWLI3UTUJTH22G",
+        "wasmHash": "a9f79052a950c0ee0520d40cd82a8da03c53c4501b9fe7c7a31707caad676d32",
+        "guardianPublicKeySha256": "cdc8a40e1a3800e244c43ead23734d2c86d131149004a427486bef73d5b538ca",
+        "stellarLabUrl": "https://lab.stellar.org/r/testnet/contract/CBMW3CXJLQVKOU22WOH4FAVTLWN7VEHYHEH4XIFVS3ZWLI3UTUJTH22G",
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/contract/CBMW3CXJLQVKOU22WOH4FAVTLWN7VEHYHEH4XIFVS3ZWLI3UTUJTH22G"
+      },
+      "orbitGuardAccount": {
+        "contractId": "CD3AORDIIYRXO5RT3YIQMNBBN2RVKWVI5EWDMY724LTZXNQQFAXMMDDS",
+        "wasmHash": "a044ef3d820f61048f3627bc96e4789b2918efcd9ab196c2181b56ce6f2e8bda",
+        "dailyLimitStroops": "200000000",
+        "maxPerTxStroops": "50000000",
+        "initialAgentPubKeyHex": "5aa00b2bcf04427f84a9681628336d9928bea74901aa530113047312ed927300",
+        "rotatedAgentPubKeyHex": "e3c944b8422eda3981b9e390a2e2ed253b319e1a550eb9375770c0dd437729af",
+        "stellarLabUrl": "https://lab.stellar.org/r/testnet/contract/CD3AORDIIYRXO5RT3YIQMNBBN2RVKWVI5EWDMY724LTZXNQQFAXMMDDS",
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/contract/CD3AORDIIYRXO5RT3YIQMNBBN2RVKWVI5EWDMY724LTZXNQQFAXMMDDS"
+      }
+    },
+    "publicAccounts": {
+      "ephemeralFeePayer": "GC6BZ6RKDX4NFT6QZBQGHQU5I44OSJPLBRJHOHBUAJXW3TK7PTLVYSAG",
+      "allowlistedMerchant": "GDGEWYPNUTKWANEEGDUJOTUPTF7KROLNHTLJMLAO6GNMW4M2LEBFQNQY",
+      "untrustedMerchant": "GBEFL2DMJYKJHTZWALMGBQCWGFH65WVCQYNDTYFKRLBNXLHQY5G2FXSI"
+    },
+    "provisioningTransactions": [
+      {
+        "action": "deploy_demo_pq_guardian_from_m1_wasm",
+        "hash": "2a1c775075770b6f780ea763ef3eb9103491d2b84996c5126bc1d58bb15b6bfd",
+        "ledger": 6248814,
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/2a1c775075770b6f780ea763ef3eb9103491d2b84996c5126bc1d58bb15b6bfd"
+      },
+      {
+        "action": "deploy_demo_orbitguard_account_from_m1_wasm",
+        "hash": "36cdd2b4dabe123285e516bad39b9c75ad317d1d770c2056861ad2494285f670",
+        "ledger": 6248815,
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/36cdd2b4dabe123285e516bad39b9c75ad317d1d770c2056861ad2494285f670"
+      },
+      {
+        "action": "fund_demo_orbitguard_account_50_xlm_sac",
+        "hash": "dcbfbf55c086da878bc540b4895889a6cedf0aa9f28689c93c6cf7b7ff7f9914",
+        "ledger": 6248816,
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/dcbfbf55c086da878bc540b4895889a6cedf0aa9f28689c93c6cf7b7ff7f9914"
+      }
+    ],
+    "verifiedScenarios": [
+      {
+        "scenario": "1_allowed_mpp_charge_1_5_xlm",
+        "status": "SETTLED",
+        "hash": "7f5b58d13aee88942a507f8dcbf55acdd4cc117e704304c762b8678df82cfe0c",
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/7f5b58d13aee88942a507f8dcbf55acdd4cc117e704304c762b8678df82cfe0c"
+      },
+      {
+        "scenario": "1b_metered_stream_inference_chunk_1_0_5_xlm",
+        "status": "SETTLED",
+        "hash": "0efe8eaa9ab35bffc8729fbcdfd2f7861956758c82db258528644d450d21c9a2",
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/0efe8eaa9ab35bffc8729fbcdfd2f7861956758c82db258528644d450d21c9a2"
+      },
+      {
+        "scenario": "1b_metered_stream_inference_chunk_2_0_5_xlm",
+        "status": "SETTLED",
+        "hash": "eb5482b5942911fd0723b4bc54cb63de0edc7c251f65f3e4654bc542e9368b0d",
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/eb5482b5942911fd0723b4bc54cb63de0edc7c251f65f3e4654bc542e9368b0d"
+      },
+      {
+        "scenario": "2_over_per_tx_cap_8_xlm",
+        "status": "BLOCKED_ON_CHAIN",
+        "policyErrorCode": "PER_TX_CAP_EXCEEDED",
+        "contractErrorNumber": 4
+      },
+      {
+        "scenario": "3_untrusted_merchant_1_xlm",
+        "status": "BLOCKED_ON_CHAIN",
+        "policyErrorCode": "MERCHANT_NOT_ALLOWLISTED",
+        "contractErrorNumber": 6
+      },
+      {
+        "scenario": "4_ml_dsa_65_emergency_freeze_and_block",
+        "status": "BLOCKED_ON_CHAIN",
+        "hash": "62dfbdfbe304279cf2062c6bd9ccc66356b6105658186f49bf0a005696b1de99",
+        "ledger": 6248824,
+        "followUpPolicyErrorCode": "ACCOUNT_FROZEN",
+        "followUpContractErrorNumber": 1,
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/62dfbdfbe304279cf2062c6bd9ccc66356b6105658186f49bf0a005696b1de99"
+      },
+      {
+        "scenario": "4b_ml_dsa_65_rotate_agent_key",
+        "status": "GOVERNANCE_CONFIRMED",
+        "hash": "e296a6dfd5e54ac598245ab274864a6a65cb830f17d252b77308c2b4276adaf6",
+        "ledger": 6248826,
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/e296a6dfd5e54ac598245ab274864a6a65cb830f17d252b77308c2b4276adaf6"
+      },
+      {
+        "scenario": "4c_ml_dsa_65_unfreeze",
+        "status": "GOVERNANCE_CONFIRMED",
+        "hash": "69be877bf1155e719194285de9d72c6b028de8b1d2fac394724f7c903a0a085b",
+        "ledger": 6248828,
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/69be877bf1155e719194285de9d72c6b028de8b1d2fac394724f7c903a0a085b"
+      },
+      {
+        "scenario": "4d_old_agent_key_revoked_check",
+        "status": "BLOCKED_ON_CHAIN",
+        "policyErrorCode": "INVALID_AGENT_SIG"
+      },
+      {
+        "scenario": "4e_rotated_agent_key_mpp_charge_0_5_xlm",
+        "status": "SETTLED",
+        "hash": "d3cfc12f76fcfb92214317d7b47c1e9b70cdbea077062aaef43e72949fd384a0",
+        "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/d3cfc12f76fcfb92214317d7b47c1e9b70cdbea077062aaef43e72949fd384a0"
+      }
+    ],
+    "finalOnChainVerification": {
+      "windowSpentStroops": "30000000",
+      "windowSpentXlm": "3",
+      "txCount": "4",
+      "frozen": false,
+      "guardianNonce": "3",
+      "allowlistedMerchantBalanceXlm": "10003",
+      "untrustedMerchantBalanceXlm": "10000"
+    }
+  }
 }
