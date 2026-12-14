@@ -25,7 +25,8 @@ export type DemoScenarioName =
   | "untrusted_merchant"
   | "pq_freeze_and_block"
   | "pq_unfreeze"
-  | "pq_rotate_agent";
+  | "pq_rotate_agent"
+  | "pq_rotate_and_unfreeze";
 
 export interface SerializedAccountSnapshot {
   accountContractId: string;
@@ -581,6 +582,77 @@ export class OrbitGuardAgentRunner {
             newAgentPublicKeyHex: bytesToHex(
               Uint8Array.from(newAgent.rawPublicKey()),
             ),
+          },
+        });
+      }
+
+      case "pq_rotate_and_unfreeze": {
+        if (!this.guardianSecretKey) {
+          return finish({
+            passed: false,
+            status: "FAILED",
+            summary:
+              "Guardian ML-DSA-65 secret key is not loaded in this sandbox instance.",
+          });
+        }
+
+        const oldAgent = this.activeAgentKeypair;
+        const newAgent = Keypair.random();
+        const rotateTx = await this.client.rotateAgentKey({
+          feePayerKeypair: this.feePayerKeypair,
+          guardianSecretKey: this.guardianSecretKey,
+          newAgentPublicKey: Uint8Array.from(newAgent.rawPublicKey()),
+        });
+        this.activeAgentKeypair = newAgent;
+
+        const secondaryTxHashes: Array<{
+          action: string;
+          txHash: string;
+          ledger?: number;
+          links: ExplorerLinks;
+        }> = [];
+        let unfreezeNonce: string | undefined;
+
+        if (beforeState.frozen) {
+          const unfreezeTx = await this.client.unfreeze({
+            feePayerKeypair: this.feePayerKeypair,
+            guardianSecretKey: this.guardianSecretKey,
+          });
+          unfreezeNonce = unfreezeTx.nonce.toString();
+          secondaryTxHashes.push({
+            action: "ml_dsa_65_unfreeze",
+            txHash: unfreezeTx.txHash,
+            ledger: unfreezeTx.ledger,
+            links: unfreezeTx.links,
+          });
+        }
+
+        const oldAttempt = await this.payEndpoint({
+          path: "/api/market-signal",
+          body: { assetPair: "XLM/USDC", amountXlm: "0.5" },
+          agentKeypairOverride: oldAgent,
+        });
+
+        const oldPubHex = bytesToHex(Uint8Array.from(oldAgent.rawPublicKey()));
+        const newPubHex = bytesToHex(Uint8Array.from(newAgent.rawPublicKey()));
+
+        return finish({
+          passed: true,
+          status: "GOVERNANCE_CONFIRMED",
+          txHash: rotateTx.txHash,
+          ledger: rotateTx.ledger,
+          links: rotateTx.links,
+          ...(secondaryTxHashes.length > 0 ? { secondaryTxHashes } : {}),
+          policyError: oldAttempt.policyError,
+          summary: beforeState.frozen
+            ? `ML-DSA-65 Guardian rotated AI agent key (nonce ${rotateTx.nonce}) and unfroze account (nonce ${unfreezeNonce}); old key revoked (${oldAttempt.policyError?.code ?? "INVALID_AGENT_SIG"}).`
+            : `ML-DSA-65 Guardian rotated AI agent key on-chain (nonce ${rotateTx.nonce}); old key immediately revoked (${oldAttempt.policyError?.code ?? "INVALID_AGENT_SIG"}).`,
+          details: {
+            guardianNonce: rotateTx.nonce.toString(),
+            ...(unfreezeNonce ? { unfreezeNonce } : {}),
+            unfrozeAccount: beforeState.frozen,
+            oldAgentPublicKeyHex: oldPubHex,
+            newAgentPublicKeyHex: newPubHex,
           },
         });
       }

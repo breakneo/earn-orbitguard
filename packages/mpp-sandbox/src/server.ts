@@ -57,6 +57,18 @@ export interface SandboxServerConfig {
     streamInferenceChunk?: string;
     untrustedVendor?: string;
   };
+  /** Optional provisioning mode metadata exposed on `GET /api/health`. */
+  mode?: "ephemeral-provisioned" | "env-configured";
+  /** Optional guardian ML-DSA-65 public key SHA-256 hex exposed on `GET /api/health`. */
+  guardianPublicKeySha256?: string;
+  /** Optional provisioning transactions recorded during Testnet bootstrap. */
+  provisioningTransactions?: Array<{
+    action: string;
+    txHash: string;
+    ledger: number;
+    stellarExpertUrl: string;
+    horizonUrl?: string;
+  }>;
 }
 
 export interface RunningSandboxServer {
@@ -174,6 +186,7 @@ const VALID_SCENARIOS = new Set<DemoScenarioName>([
   "pq_freeze_and_block",
   "pq_unfreeze",
   "pq_rotate_agent",
+  "pq_rotate_and_unfreeze",
 ]);
 
 /**
@@ -380,6 +393,7 @@ export async function startSandboxServer(
         sendJson(res, 200, {
           ok: true,
           service: "@orbitguard/mpp-sandbox",
+          mode: config.mode ?? "env-configured",
           network,
           protocolVersion: 30,
           protocolName: "Bell",
@@ -389,6 +403,7 @@ export async function startSandboxServer(
               snapshot.guardianContractId,
               stellarNet,
             ),
+            pqGuardianPublicKeySha256: config.guardianPublicKeySha256 ?? null,
             orbitGuardAccount: snapshot.accountContractId,
             orbitGuardAccountLinks: formatContractLinks(
               snapshot.accountContractId,
@@ -403,6 +418,7 @@ export async function startSandboxServer(
           pricesXlm: prices,
           sponsoredFeePayer: config.serverFeePayer?.publicKey() ?? null,
           demoScenariosReady: Boolean(agentRunner),
+          provisioningTransactions: config.provisioningTransactions ?? [],
           accountState: snapshot,
         });
         return;
@@ -420,6 +436,7 @@ export async function startSandboxServer(
             allowlisted: config.allowlistedMerchant,
             untrusted: config.untrustedMerchant,
           },
+          revokedAgentKeys: tracker.getRevokedAgentKeys(),
           recentActivity: tracker.getRecentActivity(),
           streamSessions: tracker.getSessions(),
         });
@@ -629,8 +646,13 @@ export async function startSandboxServer(
         if (
           scenario === "pq_freeze_and_block" ||
           scenario === "pq_unfreeze" ||
-          scenario === "pq_rotate_agent"
+          scenario === "pq_rotate_agent" ||
+          scenario === "pq_rotate_and_unfreeze"
         ) {
+          const oldKey = result.details?.oldAgentPublicKeyHex;
+          if (typeof oldKey === "string") {
+            tracker.recordRevokedAgentKey(oldKey);
+          }
           tracker.record({
             kind: "PQ_GOVERNANCE_CONFIRMED",
             scenario,
@@ -639,7 +661,10 @@ export async function startSandboxServer(
             ledger: result.ledger,
             policyError: result.policyError,
           });
-        } else if (result.status === "BLOCKED_ON_CHAIN") {
+        } else if (
+          result.status === "BLOCKED_ON_CHAIN" ||
+          result.policyError?.isPolicyRejection
+        ) {
           tracker.record({
             kind: "POLICY_REJECTION",
             scenario,

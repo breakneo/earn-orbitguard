@@ -45,6 +45,7 @@ export interface StreamSessionRecord {
 export class SandboxStateTracker {
   private readonly activities: ActivityEntry[] = [];
   private readonly sessions = new Map<string, StreamSessionRecord>();
+  private readonly revokedAgentKeys: string[] = [];
   private counter = 0;
 
   constructor(
@@ -91,6 +92,18 @@ export class SandboxStateTracker {
     };
     this.sessions.set(params.sessionId, record);
     return record;
+  }
+
+  recordRevokedAgentKey(publicKeyHex: string): void {
+    const normalized = publicKeyHex.trim().toLowerCase();
+    if (!normalized) return;
+    if (!this.revokedAgentKeys.includes(normalized)) {
+      this.revokedAgentKeys.unshift(normalized);
+    }
+  }
+
+  getRevokedAgentKeys(): string[] {
+    return [...this.revokedAgentKeys];
   }
 
   getRecentActivity(): ActivityEntry[] {

@@ -11,10 +11,13 @@
   "scripts": {
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm --filter @orbitguard/sdk build && pnpm -r --if-present typecheck",
-    "lint": "eslint packages",
+    "lint": "eslint packages apps scripts",
     "test": "vitest run",
     "test:watch": "vitest",
     "dev:sandbox": "pnpm --filter @orbitguard/mpp-sandbox dev",
+    "dev:console": "pnpm --filter @orbitguard/console dev",
+    "demo": "node scripts/demo.mjs",
+    "demo:ui": "pnpm --filter @orbitguard/console dev",
     "demo:e2e": "pnpm --filter @orbitguard/mpp-sandbox demo:e2e"
   },
   "devDependencies": {
