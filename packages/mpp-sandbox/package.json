@@ -1,0 +1,27 @@
+{
+  "name": "@orbitguard/mpp-sandbox",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Stellar MPP 402 Payment Sandbox & Autonomous AI Agent E2E Runner for OrbitGuard",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx src/cli-server.ts",
+    "demo:e2e": "tsx src/demo-e2e.ts"
+  },
+  "dependencies": {
+    "@orbitguard/sdk": "workspace:*",
+    "@stellar/mpp": "^0.7.1",
+    "@stellar/stellar-sdk": "^17.5.0",
+    "mppx": "^0.6.31",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@orbitguard/sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "TypeScript SDK for OrbitGuard Protocol 30 Soroban Policy Smart Account & ML-DSA-65 Post-Quantum Guardian",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "^0.8.0",
+    "@stellar/stellar-sdk": "^17.5.0"
+  }
+}

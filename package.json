@@ -1,0 +1,29 @@
+{
+  "name": "orbitguard-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OrbitGuard: Post-Quantum Policy Smart Account for AI Agent MPP & x402 Payments on Stellar Protocol 30",
+  "packageManager": "pnpm@11.4.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm --filter @orbitguard/sdk build && pnpm -r --if-present typecheck",
+    "lint": "eslint packages",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev:sandbox": "pnpm --filter @orbitguard/mpp-sandbox dev",
+    "demo:e2e": "pnpm --filter @orbitguard/mpp-sandbox demo:e2e"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}
