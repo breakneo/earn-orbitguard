@@ -8,6 +8,17 @@ export type DemoScenarioName =
   | "pq_rotate_agent"
   | "pq_rotate_and_unfreeze";
 
+export type GovernanceActionKind =
+  | "freeze"
+  | "unfreeze"
+  | "rotate_agent_key"
+  | "update_policy";
+
+export type VaultCustodyMode =
+  | "sandbox-demo"
+  | "non-custodial"
+  | "external-watch";
+
 export interface ExplorerLinks {
   stellarExpert: string;
   stellarLab: string;
@@ -65,12 +76,15 @@ export type ActivityKind =
   | "POLICY_REJECTION"
   | "PQ_GOVERNANCE_CONFIRMED";
 
+export type ActivityCustody = "SANDBOX" | "NON-CUSTODIAL";
+
 export interface ActivityEntry {
   id: string;
   timestamp: string;
   kind: ActivityKind;
   category?: "payment" | "policy" | "governance";
   status?: "settled" | "rejected";
+  custody?: ActivityCustody;
   endpoint?: string;
   scenario?: string;
   summary: string;
@@ -101,6 +115,22 @@ export interface ProvisioningTransaction {
   horizonUrl?: string;
 }
 
+export interface VaultSummary {
+  id: string;
+  label: string;
+  custodyMode: VaultCustodyMode;
+  accountContractId: string;
+  guardianContractId: string;
+  guardianPublicKeySha256: string | null;
+  allowlistedMerchant: string;
+  untrustedMerchant: string;
+  canRunAgentPayments: boolean;
+  canRelayerSubmitGovernance: boolean;
+  hasServerGuardianKey: boolean;
+  createdAt: string;
+  provisioningTransactions?: ProvisioningTransaction[];
+}
+
 export interface SandboxHealthResponse {
   ok: boolean;
   service: string;
@@ -128,6 +158,8 @@ export interface SandboxHealthResponse {
   sponsoredFeePayer: string | null;
   demoScenariosReady: boolean;
   provisioningTransactions?: ProvisioningTransaction[];
+  activeVault?: VaultSummary;
+  vaults?: VaultSummary[];
   accountState: SerializedAccountSnapshot;
 }
 
@@ -138,9 +170,134 @@ export interface SandboxAccountStateResponse {
     allowlisted: string;
     untrusted: string;
   };
+  activeVault?: VaultSummary;
+  vaults?: VaultSummary[];
   revokedAgentKeys?: string[];
   recentActivity: ActivityEntry[];
   streamSessions: StreamSessionRecord[];
+}
+
+export interface VaultsListResponse {
+  ok: boolean;
+  activeVaultId: string;
+  activeVault: VaultSummary;
+  vaults: VaultSummary[];
+}
+
+export interface VaultSelectResponse {
+  ok: boolean;
+  activeVaultId: string;
+  vault: VaultSummary;
+  vaults: VaultSummary[];
+  accountState: SerializedAccountSnapshot;
+  merchants: {
+    allowlisted: string;
+    untrusted: string;
+  };
+  revokedAgentKeys?: string[];
+  recentActivity: ActivityEntry[];
+  streamSessions: StreamSessionRecord[];
+}
+
+export interface VaultProvisionResponse {
+  ok: boolean;
+  vault: VaultSummary;
+  vaults: VaultSummary[];
+  accountState: SerializedAccountSnapshot;
+  merchants: {
+    allowlisted: string;
+    untrusted: string;
+  };
+  provisioningTransactions: ProvisioningTransaction[];
+}
+
+export interface VaultAttachResponse {
+  ok: boolean;
+  vault: VaultSummary;
+  vaults: VaultSummary[];
+  accountState: SerializedAccountSnapshot;
+  merchants: {
+    allowlisted: string;
+    untrusted: string;
+  };
+}
+
+export interface PreparedGovernancePayload {
+  action: GovernanceActionKind;
+  accountContractId: string;
+  guardianContractId: string;
+  networkPassphrase: string;
+  fips204Context: string;
+  nonce: string;
+  expiresAt: string;
+  actionDigestHex: string;
+  params?: Record<string, unknown>;
+}
+
+export interface GovernancePrepareResponse {
+  ok: boolean;
+  prepared: PreparedGovernancePayload;
+}
+
+export interface GovernanceSubmitResponse {
+  ok: boolean;
+  custody: "NON-CUSTODIAL";
+  error?: string;
+  detail?: string;
+  policyError?: DecodedOrbitGuardError;
+  result?: {
+    action: GovernanceActionKind;
+    custody: "NON-CUSTODIAL";
+    category: "governance";
+    status: "BLOCKED_ON_CHAIN" | "GOVERNANCE_CONFIRMED";
+    passed: boolean;
+    summary: string;
+    txHash: string;
+    ledger: number;
+    links: ExplorerLinks;
+    nonce: string;
+    expiresAt: string;
+    digestHex: string;
+    policyError?: DecodedOrbitGuardError;
+    oldAgentPublicKeyHex?: string;
+    newAgentPublicKeyHex?: string;
+    beforeState?: SerializedAccountSnapshot;
+    afterState?: SerializedAccountSnapshot;
+    durationMs: number;
+  };
+  accountState: SerializedAccountSnapshot;
+  merchants: {
+    allowlisted: string;
+    untrusted: string;
+  };
+}
+
+export interface CustomPaymentExecutionResult {
+  scenario: "custom_payment_probe";
+  passed: boolean;
+  status: "SETTLED" | "BLOCKED_ON_CHAIN" | "FAILED";
+  httpStatus?: number;
+  amountXlm: string;
+  merchantAddress: string;
+  memo?: string;
+  txHash?: string;
+  ledger?: number;
+  links?: ExplorerLinks;
+  policyError?: DecodedOrbitGuardError;
+  summary: string;
+  beforeState?: SerializedAccountSnapshot;
+  afterState?: SerializedAccountSnapshot;
+  durationMs: number;
+}
+
+export interface CustomPaymentResponse {
+  ok: boolean;
+  result: CustomPaymentExecutionResult;
+  accountState: SerializedAccountSnapshot;
+  merchants: {
+    allowlisted: string;
+    untrusted: string;
+  };
 }
 
 export interface ScenarioExecutionResult {
@@ -216,6 +373,7 @@ export interface AuditTimelineItem {
   title: string;
   source: "live" | "verified";
   status: AuditStatus;
+  custody?: ActivityCustody;
   summary: string;
   detailTag?: string;
   amountXlm?: string;
@@ -228,12 +386,13 @@ export interface AuditTimelineItem {
 
 export type ConnectionMode = "connecting" | "live" | "static";
 
-export type ConsoleModalKind = "policy" | "pq" | "integrate" | null;
+export type ConsoleModalKind = "vaults" | "policy" | "pq" | "integrate" | null;
 
 export interface ExecutionVerdict {
   mode: "payment" | "governance";
   tone: "ok" | "warn" | "pq" | "danger";
   badge: string;
+  custodyTag?: string;
   headline: string;
   errorTag?: string;
   durationMs?: number;

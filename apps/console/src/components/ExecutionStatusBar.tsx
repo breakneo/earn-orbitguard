@@ -7,6 +7,7 @@ import type {
 import {
   CheckCircleIcon,
   ExternalLinkIcon,
+  KeyIcon,
   PlayIcon,
   ShieldAlertIcon,
   StopIcon,
@@ -36,6 +37,7 @@ export function ExecutionStatusBar({
   onStartTour,
   onCancelTour,
 }: ExecutionStatusBarProps) {
+  const isConnecting = connectionMode === "connecting";
   const isLiveReady = connectionMode === "live" && demoScenariosReady;
   const isRunning = busyLabel !== null;
 
@@ -106,8 +108,21 @@ export function ExecutionStatusBar({
             </ol>
 
             {tour.active ? (
-              <span className="tour-step-pill tabular-nums" data-testid="tour-progress-pill">
+              <span
+                className="tour-step-pill tabular-nums"
+                data-testid="tour-progress-pill"
+              >
                 Step {tour.stepIndex}/{tour.totalSteps}
+              </span>
+            ) : null}
+
+            {!isRunning && verdict?.custodyTag ? (
+              <span
+                className="exec-custody-pill"
+                data-testid="exec-custody-badge"
+              >
+                <KeyIcon width={12} height={12} />
+                <span>{verdict.custodyTag}</span>
               </span>
             ) : null}
 
@@ -154,8 +169,8 @@ export function ExecutionStatusBar({
             ) : (
               <span className="exec-verdict-text exec-verdict-text--muted">
                 {isLiveReady
-                  ? "Stellar Testnet Protocol 30 live. Trigger any action below or run the 4-Act Judge Tour."
-                  : connectionMode === "connecting"
+                  ? "Stellar Testnet Protocol 30 live. Run a custom payment probe, switch to a Non-Custodial Vault, or start the 4-Act Tour."
+                  : isConnecting
                     ? "Connecting to local Stellar Testnet sandbox..."
                     : "Snapshot mode (sandbox offline). Run pnpm demo for live Testnet execution, or open PQ Lab offline."}
               </span>
@@ -209,16 +224,27 @@ export function ExecutionStatusBar({
               type="button"
               className="btn-tour-start"
               onClick={onStartTour}
-              disabled={!isLiveReady || isRunning}
+              disabled={isConnecting || !isLiveReady || isRunning}
               title={
-                isLiveReady
-                  ? "Run all 6 judge scenarios sequentially on Stellar Testnet"
-                  : "Start the local Testnet sandbox with pnpm demo to enable the live 4-Act Tour"
+                isConnecting
+                  ? "Connecting to local Stellar Testnet sandbox..."
+                  : isLiveReady
+                    ? "Run all 6 judge scenarios sequentially on Stellar Testnet"
+                    : "Start the local Testnet sandbox with pnpm demo to enable the live 4-Act Tour"
               }
               data-testid="run-tour-btn"
             >
-              <PlayIcon />
-              <span>Run Full 4-Act Tour</span>
+              {isConnecting ? (
+                <>
+                  <span className="inline-spinner" aria-hidden="true" />
+                  <span>Connecting...</span>
+                </>
+              ) : (
+                <>
+                  <PlayIcon />
+                  <span>Run Full 4-Act Tour</span>
+                </>
+              )}
             </button>
           )}
         </div>

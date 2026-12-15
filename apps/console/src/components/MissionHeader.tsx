@@ -3,6 +3,7 @@ import type {
   ConnectionMode,
   ConsoleModalKind,
   SerializedAccountSnapshot,
+  VaultSummary,
 } from "../types";
 import {
   CodeIcon,
@@ -15,11 +16,15 @@ import {
   ShieldCheckIcon,
   SignalIcon,
   SlidersIcon,
+  VaultIcon,
 } from "./Icons";
 
 interface MissionHeaderProps {
   account: SerializedAccountSnapshot;
   connectionMode: ConnectionMode;
+  activeVault: VaultSummary | null;
+  hasBrowserGuardianKey: boolean;
+  vaultCount: number;
   isRefreshing: boolean;
   onRefresh: () => void;
   onOpenModal: (modal: Exclude<ConsoleModalKind, null>) => void;
@@ -28,12 +33,35 @@ interface MissionHeaderProps {
 export function MissionHeader({
   account,
   connectionMode,
+  activeVault,
+  hasBrowserGuardianKey,
+  vaultCount,
   isRefreshing,
   onRefresh,
   onOpenModal,
 }: MissionHeaderProps) {
   const isFrozen = account.frozen;
   const isLive = connectionMode === "live";
+
+  const custodyMode = hasBrowserGuardianKey
+    ? "non-custodial"
+    : activeVault?.custodyMode === "external-watch"
+      ? "watch-only"
+      : "sandbox-demo";
+
+  const custodyBadgeLabel =
+    custodyMode === "non-custodial"
+      ? "NON-CUSTODIAL KEY"
+      : custodyMode === "watch-only"
+        ? "WATCH ONLY"
+        : "SANDBOX DEMO";
+
+  const custodyBadgeClass =
+    custodyMode === "non-custodial"
+      ? "status-pill--custody-nc"
+      : custodyMode === "watch-only"
+        ? "status-pill--live"
+        : "status-pill--warn";
 
   return (
     <header className="mission-header" data-testid="mission-header">
@@ -72,7 +100,27 @@ export function MissionHeader({
             </span>
           </span>
 
-          <nav className="header-contract-links" aria-label="Verified Stellar Testnet contracts">
+          <button
+            type="button"
+            className={`status-pill status-pill--button ${custodyBadgeClass}`}
+            onClick={() => onOpenModal("vaults")}
+            title={
+              custodyMode === "non-custodial"
+                ? "ML-DSA-65 private key stays strictly in browser memory (never sent to backend)"
+                : custodyMode === "watch-only"
+                  ? "External Testnet OrbitGuardAccount attached for live on-chain inspection"
+                  : "Using ephemeral sandbox demo keypair. Click to provision a true Non-Custodial Vault."
+            }
+            data-testid="custody-mode-pill"
+          >
+            <KeyIcon width={13} height={13} />
+            <span>{custodyBadgeLabel}</span>
+          </button>
+
+          <nav
+            className="header-contract-links"
+            aria-label="Verified Stellar Testnet contracts"
+          >
             <a
               href={account.accountLinks.stellarExpert}
               target="_blank"
@@ -100,6 +148,18 @@ export function MissionHeader({
         </div>
 
         <div className="mission-actions" role="toolbar" aria-label="Workspace tools">
+          <button
+            type="button"
+            className={`btn-header ${
+              hasBrowserGuardianKey ? "btn-header--nc" : ""
+            }`}
+            onClick={() => onOpenModal("vaults")}
+            data-testid="open-vaults-modal-btn"
+          >
+            <VaultIcon />
+            <span>Vaults{vaultCount > 1 ? ` (${vaultCount})` : ""}</span>
+          </button>
+
           <button
             type="button"
             className="btn-header"

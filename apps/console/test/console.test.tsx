@@ -84,16 +84,316 @@ describe("OrbitGuard Console V2 — Zero-Scroll Single-Screen Workspace", () => 
     await user.click(screen.getByTestId("pq-lab-modal-close"));
     expect(pqDialog).not.toHaveAttribute("open");
 
-    // Open Integrate modal and verify live contract IDs in TypeScript snippet
+    // Open Integrate modal and verify live contract IDs in both CLI Quickstart & TypeScript SDK tabs
     await user.click(screen.getByTestId("open-integrate-modal-btn"));
     const integrateDialog = screen.getByTestId("integrate-modal");
     expect(integrateDialog).toHaveAttribute("open");
-    const codeSnippet = screen.getByTestId("integrate-code-snippet");
-    expect(codeSnippet).toHaveTextContent(baseline.account.accountContractId);
-    expect(codeSnippet).toHaveTextContent(baseline.account.guardianContractId);
+    expect(screen.getByTestId("integrate-tab-cli")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const cliCodeSnippet = screen.getByTestId("integrate-code-snippet");
+    expect(cliCodeSnippet).toHaveTextContent(baseline.account.accountContractId);
+    expect(cliCodeSnippet).toHaveTextContent("pnpm orbitguard status");
+
+    await user.click(screen.getByTestId("integrate-tab-sdk"));
+    expect(screen.getByTestId("integrate-tab-sdk")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const sdkCodeSnippet = screen.getByTestId("integrate-code-snippet");
+    expect(sdkCodeSnippet).toHaveTextContent(baseline.account.accountContractId);
+    expect(sdkCodeSnippet).toHaveTextContent(baseline.account.guardianContractId);
 
     await user.click(screen.getByTestId("integrate-modal-close"));
     expect(integrateDialog).not.toHaveAttribute("open");
+  });
+
+  it("guards buttons with Connecting... during initial hydration and executes Custom Payment Probe + Browser Non-Custodial Vault Freeze", async () => {
+    const user = userEvent.setup();
+    const baseline = loadVerifiedBaseline();
+
+    let resolveInitialHealth!: (res: Response) => void;
+    const initialHealthPromise = new Promise<Response>((resolve) => {
+      resolveInitialHealth = resolve;
+    });
+
+    let activeAccountId = baseline.account.accountContractId;
+    let activeGuardianId = baseline.account.guardianContractId;
+    let activeCustody: "sandbox-demo" | "non-custodial" = "sandbox-demo";
+    let activeFrozen = false;
+    let provisionRequestBody: Record<string, unknown> | null = null;
+    let submitRequestBody: Record<string, unknown> | null = null;
+
+    const makeVault = () => ({
+      id: activeCustody === "non-custodial" ? "vault_nc_1" : "vault_default",
+      label:
+        activeCustody === "non-custodial"
+          ? "Browser Vault"
+          : "Default Sandbox",
+      custodyMode: activeCustody,
+      accountContractId: activeAccountId,
+      guardianContractId: activeGuardianId,
+      guardianPublicKeySha256: "ab".repeat(32),
+      allowlistedMerchant: baseline.merchants.allowlisted,
+      untrustedMerchant: baseline.merchants.untrusted,
+      canRunAgentPayments: true,
+      canRelayerSubmitGovernance: true,
+      hasServerGuardianKey: activeCustody === "sandbox-demo",
+      createdAt: new Date().toISOString(),
+    });
+
+    const makeAccount = () => ({
+      ...baseline.account,
+      accountContractId: activeAccountId,
+      guardianContractId: activeGuardianId,
+      frozen: activeFrozen,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+
+      if (url.endsWith("/api/health")) {
+        return initialHealthPromise;
+      }
+
+      if (url.endsWith("/api/account/state")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            account: makeAccount(),
+            merchants: baseline.merchants,
+            activeVault: makeVault(),
+            vaults: [makeVault()],
+            revokedAgentKeys: [],
+            recentActivity: [],
+            streamSessions: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      if (url.endsWith("/api/payment/custom")) {
+        const txHash = "d".repeat(64);
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            result: {
+              scenario: "custom_payment_probe",
+              passed: true,
+              status: "SETTLED",
+              amountXlm: "2.25",
+              merchantAddress: baseline.merchants.allowlisted,
+              txHash,
+              ledger: 6260100,
+              links: {
+                stellarExpert: `https://stellar.expert/explorer/testnet/tx/${txHash}`,
+                stellarLab: `https://lab.stellar.org/r/testnet/tx/${txHash}`,
+              },
+              summary: "Custom Probe settled 2.25 XLM via __check_auth.",
+              durationMs: 1420,
+            },
+            accountState: makeAccount(),
+            merchants: baseline.merchants,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      if (url.endsWith("/api/vault/provision")) {
+        provisionRequestBody = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        activeAccountId =
+          "CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC";
+        activeGuardianId =
+          "CDHK2DUEM3ZFZCPMRGG3DIZUOPYH6PIBY2NT7U4OFU4F372QILVK4K7G";
+        activeCustody = "non-custodial";
+        const txHash = "e".repeat(64);
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            vault: makeVault(),
+            vaults: [makeVault()],
+            accountState: makeAccount(),
+            merchants: baseline.merchants,
+            provisioningTransactions: [
+              {
+                action: "deploy_non_custodial_orbitguard_account_from_m1_wasm",
+                txHash,
+                ledger: 6260105,
+                stellarExpertUrl: `https://stellar.expert/explorer/testnet/tx/${txHash}`,
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      if (url.endsWith("/api/governance/prepare")) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            prepared: {
+              action: "freeze",
+              accountContractId: activeAccountId,
+              guardianContractId: activeGuardianId,
+              networkPassphrase: "Test SDF Network ; September 2015",
+              fips204Context: "orbitguard-pq-v1",
+              nonce: "0",
+              expiresAt: String(Math.floor(Date.now() / 1000) + 300),
+              actionDigestHex: "cd".repeat(32),
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      if (url.endsWith("/api/governance/submit")) {
+        submitRequestBody = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        activeFrozen = true;
+        const txHash = "f".repeat(64);
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            custody: "NON-CUSTODIAL",
+            result: {
+              action: "freeze",
+              custody: "NON-CUSTODIAL",
+              category: "governance",
+              status: "BLOCKED_ON_CHAIN",
+              passed: true,
+              summary:
+                "[NON-CUSTODIAL] Browser ML-DSA-65 signed freeze confirmed on-chain.",
+              txHash,
+              ledger: 6260109,
+              links: {
+                stellarExpert: `https://stellar.expert/explorer/testnet/tx/${txHash}`,
+                stellarLab: `https://lab.stellar.org/r/testnet/tx/${txHash}`,
+              },
+              nonce: "0",
+              expiresAt: String(Math.floor(Date.now() / 1000) + 300),
+              digestHex: "cd".repeat(32),
+              policyError: {
+                code: "ACCOUNT_FROZEN",
+                contractErrorNumber: 1,
+                reason: "Account frozen",
+                isPolicyRejection: true,
+                rawError: "Error(Contract, #1)",
+              },
+              durationMs: 1980,
+            },
+            accountState: makeAccount(),
+            merchants: baseline.merchants,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+
+      return new Response("Not found", { status: 404 });
+    });
+
+    render(<App />);
+
+    // 1) Initial Connecting Guard: buttons are disabled with Connecting... and never emit offline error
+    expect(screen.getByTestId("sandbox-mode-pill")).toHaveTextContent(
+      "CONNECTING",
+    );
+    expect(screen.getByTestId("scenario-btn-allowed_payment")).toBeDisabled();
+    expect(screen.getByTestId("scenario-btn-allowed_payment")).toHaveTextContent(
+      "Connecting...",
+    );
+    expect(screen.getByTestId("custom-probe-submit-btn")).toBeDisabled();
+    expect(screen.getByTestId("run-tour-btn")).toBeDisabled();
+
+    // Resolve initial health check -> transitions cleanly to LIVE TESTNET
+    resolveInitialHealth(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          service: "@orbitguard/mpp-sandbox",
+          mode: "ephemeral-provisioned",
+          network: "stellar:testnet",
+          protocolVersion: 30,
+          protocolName: "Bell",
+          contracts: {
+            pqGuardian: activeGuardianId,
+            pqGuardianLinks: baseline.account.guardianLinks,
+            orbitGuardAccount: activeAccountId,
+            orbitGuardAccountLinks: baseline.account.accountLinks,
+            token: baseline.account.tokenContractId ?? "",
+          },
+          merchants: baseline.merchants,
+          pricesXlm: {
+            marketSignal: "1.5",
+            streamInferenceChunk: "0.5",
+            untrustedVendor: "1",
+          },
+          sponsoredFeePayer: null,
+          demoScenariosReady: true,
+          activeVault: makeVault(),
+          vaults: [makeVault()],
+          accountState: makeAccount(),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sandbox-mode-pill")).toHaveTextContent(
+        "LIVE TESTNET",
+      );
+    });
+    expect(screen.getByTestId("custody-mode-pill")).toHaveTextContent(
+      "SANDBOX DEMO",
+    );
+
+    // 2) Send Custom Payment Probe
+    await user.click(screen.getByTestId("custom-probe-submit-btn"));
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("execution-status-bar")).getByText(
+          /Custom Probe settled 2.25 XLM/i,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    // 3) Create Non-Custodial Vault (browser generates ML-DSA-65 keypair locally, sends ONLY 1,952-byte pubkey)
+    await user.click(screen.getByTestId("open-vaults-modal-btn"));
+    const vaultsDialog = screen.getByTestId("vaults-modal");
+    expect(vaultsDialog).toHaveAttribute("open");
+    await user.click(screen.getByTestId("create-noncustodial-vault-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("custody-mode-pill")).toHaveTextContent(
+        "NON-CUSTODIAL KEY",
+      );
+    });
+    expect(provisionRequestBody).not.toBeNull();
+    expect(
+      String(provisionRequestBody!.guardianPublicKeyHex).length,
+    ).toBe(1952 * 2);
+    expect(provisionRequestBody).not.toHaveProperty("guardianSecretKey");
+    expect(provisionRequestBody).not.toHaveProperty("guardianSeedHex");
+
+    await user.click(screen.getByTestId("vaults-modal-close"));
+
+    // 4) Trigger Emergency Freeze -> signs ML-DSA-65 LOCALLY in browser & submits 3,309-byte signature!
+    await user.click(screen.getByTestId("scenario-btn-pq_freeze_and_block"));
+    await waitFor(() => {
+      expect(screen.getByTestId("account-status-pill")).toHaveTextContent(
+        "PQ-FROZEN",
+      );
+    });
+    expect(submitRequestBody).not.toBeNull();
+    expect(String(submitRequestBody!.signatureHex).length).toBe(3309 * 2);
+    expect(screen.getByTestId("exec-custody-badge")).toHaveTextContent(
+      "Browser ML-DSA-65 Signed (Non-Custodial)",
+    );
   });
 
   it("supports live Policy Settings ML-DSA-65 updates, Frozen Shield Lock framing, and Full 4-Act Tour orchestration", async () => {

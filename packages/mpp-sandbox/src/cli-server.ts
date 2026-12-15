@@ -52,6 +52,13 @@ async function main(): Promise<void> {
   console.log(`\nEndpoints:`);
   console.log(`  GET  ${running.url}/api/health`);
   console.log(`  GET  ${running.url}/api/account/state`);
+  console.log(`  GET  ${running.url}/api/vaults`);
+  console.log(`  POST ${running.url}/api/vaults/select`);
+  console.log(`  POST ${running.url}/api/vault/provision`);
+  console.log(`  POST ${running.url}/api/vault/attach`);
+  console.log(`  POST ${running.url}/api/governance/prepare`);
+  console.log(`  POST ${running.url}/api/governance/submit`);
+  console.log(`  POST ${running.url}/api/payment/custom`);
   console.log(`  POST ${running.url}/api/market-signal`);
   console.log(`  POST ${running.url}/api/stream-inference`);
   console.log(`  POST ${running.url}/api/untrusted-vendor`);

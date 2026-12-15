@@ -90,8 +90,9 @@ export function AuditFeed({ liveItems, verifiedItems }: AuditFeedProps) {
           <div className="audit-empty">
             <p className="audit-empty-title">No live session events yet</p>
             <p className="audit-empty-copy">
-              Trigger any action card or click <strong>Run Full 4-Act Tour</strong> to
-              stream real Stellar Testnet receipts here.
+              Send a custom probe, trigger any scenario card, or click{" "}
+              <strong>Run Full 4-Act Tour</strong> to stream live Stellar Testnet
+              receipts here.
             </p>
             <button
               type="button"
@@ -115,7 +116,17 @@ export function AuditFeed({ liveItems, verifiedItems }: AuditFeedProps) {
                   <span className="audit-card-title" title={item.summary}>
                     {item.title}
                   </span>
-                  {renderStatusBadge(item.status)}
+                  <div className="audit-badges-inline">
+                    {item.custody === "NON-CUSTODIAL" ? (
+                      <span
+                        className="feed-badge feed-badge--nc"
+                        data-testid="audit-noncustodial-badge"
+                      >
+                        NON-CUSTODIAL
+                      </span>
+                    ) : null}
+                    {renderStatusBadge(item.status)}
+                  </div>
                 </div>
 
                 <div className="audit-card-row2">

@@ -10,6 +10,8 @@ test_snapshots/
 # Local env & keys (NEVER commit secrets!)
 .env
 .env.*
+.env.orbitguard
+*.orbitguard.json
 !.env.example
 *.pem
 *.key

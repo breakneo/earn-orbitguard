@@ -410,3 +410,125 @@ export function BoltIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function VaultIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={15}
+      height={15}
+      {...props}
+    >
+      <rect
+        x="3"
+        y="4"
+        width="14"
+        height="12"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <circle cx="10" cy="10" r="2.7" stroke="currentColor" strokeWidth="1.45" />
+      <path
+        d="M10 7.3V5.8M10 14.2V12.7M7.3 10H5.8M14.2 10H12.7"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function SendIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={14}
+      height={14}
+      {...props}
+    >
+      <path
+        d="M3.2 9.6L16.6 3.6L12.6 16.8L9.5 11.4L3.2 9.6Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function DownloadIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={14}
+      height={14}
+      {...props}
+    >
+      <path
+        d="M10 3.5V12.2M6.5 9.2L10 12.7L13.5 9.2M4 15.8H16"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function UploadIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={14}
+      height={14}
+      {...props}
+    >
+      <path
+        d="M10 12.7V4M6.5 7.5L10 4L13.5 7.5M4 15.8H16"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function TerminalIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={15}
+      height={15}
+      {...props}
+    >
+      <rect
+        x="2.8"
+        y="4"
+        width="14.4"
+        height="12"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M6.2 8.2L8.8 10.2L6.2 12.2M10.4 12.2H13.8"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

@@ -1,0 +1,27 @@
+{
+  "name": "@orbitguard/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "OrbitGuard CLI for Protocol 30 Post-Quantum Policy Smart Accounts and HTTP 402 MPP agent payments on Stellar",
+  "bin": {
+    "orbitguard": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@orbitguard/mpp-sandbox": "workspace:*",
+    "@orbitguard/sdk": "workspace:*",
+    "@stellar/stellar-sdk": "^17.5.0",
+    "mppx": "^0.6.31"
+  }
+}

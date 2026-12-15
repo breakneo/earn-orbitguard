@@ -13,6 +13,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import {
+  GUARDIAN_CONTEXT,
+  ML_DSA_65_SIGNATURE_LEN,
   SIMULATION_PLACEHOLDER_ACCOUNT,
   TESTNET_NETWORK_PASSPHRASE,
   TESTNET_RPC_URL,
@@ -132,6 +134,47 @@ export interface GovernanceTxResult extends SubmittedTxResult {
   nonce: bigint;
   expiresAt: bigint;
   digestHex: string;
+}
+
+export type GovernanceActionKind =
+  | "freeze"
+  | "unfreeze"
+  | "rotate_agent_key"
+  | "update_policy";
+
+export interface PrepareGovernanceActionOptions {
+  action: GovernanceActionKind;
+  expiresInSeconds?: number;
+  newAgentPublicKey?: Uint8Array;
+  dailyLimit?: bigint;
+  maxPerTx?: bigint;
+  addMerchants?: readonly string[];
+  removeMerchants?: readonly string[];
+}
+
+export interface PreparedGovernanceAction {
+  action: GovernanceActionKind;
+  accountContractId: string;
+  guardianContractId: string;
+  networkPassphrase: string;
+  fips204Context: string;
+  nonce: bigint;
+  expiresAt: bigint;
+  actionDigest: Uint8Array;
+  actionDigestHex: string;
+}
+
+export interface SubmitSignedGovernanceActionOptions {
+  feePayerKeypair: Keypair;
+  action: GovernanceActionKind;
+  nonce: bigint;
+  expiresAt: bigint;
+  signature: Uint8Array;
+  newAgentPublicKey?: Uint8Array;
+  dailyLimit?: bigint;
+  maxPerTx?: bigint;
+  addMerchants?: readonly string[];
+  removeMerchants?: readonly string[];
 }
 
 function asBigInt(value: unknown, field: string): bigint {
@@ -630,6 +673,196 @@ export class OrbitGuardClient {
       expiresAt,
       digestHex: bytesToHex(digest),
     };
+  }
+
+  private buildGovernanceActionDigest(params: {
+    action: GovernanceActionKind;
+    guardianContractId: string;
+    nonce: bigint;
+    expiresAt: bigint;
+    newAgentPublicKey?: Uint8Array;
+    dailyLimit?: bigint;
+    maxPerTx?: bigint;
+    addMerchants?: readonly string[];
+    removeMerchants?: readonly string[];
+  }): Uint8Array {
+    const target = {
+      networkPassphrase: this.networkPassphrase,
+      guardianContractId: params.guardianContractId,
+      accountAddress: this.accountContractId,
+      nonce: params.nonce,
+      expiresAt: params.expiresAt,
+    };
+
+    switch (params.action) {
+      case "freeze":
+        return buildFreezeDigest(target, true);
+      case "unfreeze":
+        return buildFreezeDigest(target, false);
+      case "rotate_agent_key": {
+        if (!params.newAgentPublicKey) {
+          throw new RangeError(
+            'Governance action "rotate_agent_key" requires newAgentPublicKey (32 bytes).',
+          );
+        }
+        return buildRotateAgentDigest(target, params.newAgentPublicKey);
+      }
+      case "update_policy": {
+        if (params.dailyLimit === undefined || params.maxPerTx === undefined) {
+          throw new RangeError(
+            'Governance action "update_policy" requires dailyLimit and maxPerTx.',
+          );
+        }
+        return buildUpdatePolicyDigest(target, {
+          dailyLimit: params.dailyLimit,
+          maxPerTx: params.maxPerTx,
+          addMerchants: params.addMerchants ?? [],
+          removeMerchants: params.removeMerchants ?? [],
+        });
+      }
+    }
+  }
+
+  /**
+   * Computes the exact live on-chain `nonce`, `expiresAt`, and CAP-87 canonical digest
+   * for client-side (non-custodial browser/CLI) ML-DSA-65 signing. Never touches any private key.
+   */
+  async prepareGovernanceAction(
+    options: PrepareGovernanceActionOptions,
+  ): Promise<PreparedGovernanceAction> {
+    const { guardianContractId, nonce, expiresAt } =
+      await this.prepareGovernanceTarget(options.expiresInSeconds);
+    const actionDigest = this.buildGovernanceActionDigest({
+      action: options.action,
+      guardianContractId,
+      nonce,
+      expiresAt,
+      newAgentPublicKey: options.newAgentPublicKey,
+      dailyLimit: options.dailyLimit,
+      maxPerTx: options.maxPerTx,
+      addMerchants: options.addMerchants,
+      removeMerchants: options.removeMerchants,
+    });
+
+    return {
+      action: options.action,
+      accountContractId: this.accountContractId,
+      guardianContractId,
+      networkPassphrase: this.networkPassphrase,
+      fips204Context: GUARDIAN_CONTEXT,
+      nonce,
+      expiresAt,
+      actionDigest,
+      actionDigestHex: bytesToHex(actionDigest),
+    };
+  }
+
+  /**
+   * Submits a pre-signed (non-custodial) ML-DSA-65 governance transaction to Stellar RPC
+   * acting solely as a fee-paying relayer. Never accesses or requires the guardian private key.
+   */
+  async submitSignedGovernanceAction(
+    options: SubmitSignedGovernanceActionOptions,
+  ): Promise<GovernanceTxResult> {
+    if (options.signature.length !== ML_DSA_65_SIGNATURE_LEN) {
+      throw new RangeError(
+        `ML-DSA-65 signature must be ${ML_DSA_65_SIGNATURE_LEN} bytes, got ${options.signature.length}`,
+      );
+    }
+
+    const guardianContractId = await this.getGuardianContractId();
+    const digest = this.buildGovernanceActionDigest({
+      action: options.action,
+      guardianContractId,
+      nonce: options.nonce,
+      expiresAt: options.expiresAt,
+      newAgentPublicKey: options.newAgentPublicKey,
+      dailyLimit: options.dailyLimit,
+      maxPerTx: options.maxPerTx,
+      addMerchants: options.addMerchants,
+      removeMerchants: options.removeMerchants,
+    });
+
+    const sigBytes = Uint8Array.from(options.signature);
+
+    switch (options.action) {
+      case "freeze":
+        return this.submitGovernanceCall({
+          feePayerKeypair: options.feePayerKeypair,
+          method: "emergency_freeze",
+          args: [
+            nativeToScVal(options.nonce, { type: "u64" }),
+            nativeToScVal(options.expiresAt, { type: "u64" }),
+            xdr.ScVal.scvBytes(sigBytes),
+          ],
+          nonce: options.nonce,
+          expiresAt: options.expiresAt,
+          digest,
+        });
+
+      case "unfreeze":
+        return this.submitGovernanceCall({
+          feePayerKeypair: options.feePayerKeypair,
+          method: "unfreeze",
+          args: [
+            nativeToScVal(options.nonce, { type: "u64" }),
+            nativeToScVal(options.expiresAt, { type: "u64" }),
+            xdr.ScVal.scvBytes(sigBytes),
+          ],
+          nonce: options.nonce,
+          expiresAt: options.expiresAt,
+          digest,
+        });
+
+      case "rotate_agent_key": {
+        if (!options.newAgentPublicKey) {
+          throw new RangeError(
+            'Governance action "rotate_agent_key" requires newAgentPublicKey (32 bytes).',
+          );
+        }
+        return this.submitGovernanceCall({
+          feePayerKeypair: options.feePayerKeypair,
+          method: "rotate_agent_key",
+          args: [
+            xdr.ScVal.scvBytes(Uint8Array.from(options.newAgentPublicKey)),
+            nativeToScVal(options.nonce, { type: "u64" }),
+            nativeToScVal(options.expiresAt, { type: "u64" }),
+            xdr.ScVal.scvBytes(sigBytes),
+          ],
+          nonce: options.nonce,
+          expiresAt: options.expiresAt,
+          digest,
+        });
+      }
+
+      case "update_policy": {
+        if (options.dailyLimit === undefined || options.maxPerTx === undefined) {
+          throw new RangeError(
+            'Governance action "update_policy" requires dailyLimit and maxPerTx.',
+          );
+        }
+        const addMerchants = options.addMerchants ?? [];
+        const removeMerchants = options.removeMerchants ?? [];
+        return this.submitGovernanceCall({
+          feePayerKeypair: options.feePayerKeypair,
+          method: "update_policy",
+          args: [
+            nativeToScVal(options.dailyLimit, { type: "i128" }),
+            nativeToScVal(options.maxPerTx, { type: "i128" }),
+            xdr.ScVal.scvVec(addMerchants.map((m) => new Address(m).toScVal())),
+            xdr.ScVal.scvVec(
+              removeMerchants.map((m) => new Address(m).toScVal()),
+            ),
+            nativeToScVal(options.nonce, { type: "u64" }),
+            nativeToScVal(options.expiresAt, { type: "u64" }),
+            xdr.ScVal.scvBytes(sigBytes),
+          ],
+          nonce: options.nonce,
+          expiresAt: options.expiresAt,
+          digest,
+        });
+      }
+    }
   }
 
   /** Signs and submits an ML-DSA-65 `emergency_freeze` transaction blocking all agent spend. */
