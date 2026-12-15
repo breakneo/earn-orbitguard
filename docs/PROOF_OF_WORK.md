@@ -15,20 +15,24 @@
   - Live E2E Verified `PqGuardian` (M2): `https://stellar.expert/explorer/testnet/contract/CBMW3CXJLQVKOU22WOH4FAVTLWN7VEHYHEH4XIFVS3ZWLI3UTUJTH22G`
   - DoraHacks / Demo Video Link: `<INSERT_SUBMISSION_OR_VIDEO_URL>`
 
-## Delivered Evidence Checklist
+## Delivered Evidence Checklist (4-Pillar V3 Architecture)
 
 1. **Soroban Protocol 30 Smart Contracts (`contracts/`)**:
    - `contracts/pq-guardian` (9,847 B optimized Wasm) & `contracts/orbitguard-account` (28,478 B optimized Wasm)
    - 22 Rust unit, integration, CAP-71, CAP-87, and property tests passing (`cargo test --workspace`)
    - Deployed live on Stellar Testnet with 8 confirmed M1 deployment & ML-DSA-65 governance transactions (`docs/deployments.testnet.json`)
-2. **Protocol 30 TypeScript SDK & HTTP 402 MPP Sandbox (`packages/sdk`, `packages/mpp-sandbox`)**:
+2. **Protocol 30 TypeScript SDK, HTTP 402 MPP Sandbox & Non-Custodial Relayer (`packages/sdk`, `packages/mpp-sandbox`)**:
    - Cross-language ML-DSA-65 (`@noble/post-quantum`) digest parity verified byte-for-byte against live Testnet Rust contract views
    - Real HTTP 402 `WWW-Authenticate: Payment` / `Authorization: Payment` / `Payment-Receipt` negotiation invoking `OrbitGuardAccount.__check_auth` via CAP-71 `AddressV2`
+   - Non-custodial governance prepare/submit relayer (`/api/governance/prepare`, `/api/governance/submit`), multi-vault provisioning & external contract attach (`/api/vault/provision`, `/api/vault/attach`, `/api/vaults`), and inline live Custom Payment Probe (`/api/payment/custom`, `/api/mpp/custom-charge`)
    - Full live Stellar Testnet `pnpm demo:e2e` run proving allowlisted settlement, metered inference streaming, `PER_TX_CAP_EXCEEDED #4`, `MERCHANT_NOT_ALLOWLISTED #6`, `ACCOUNT_FROZEN #1`, ML-DSA-65 key rotation, and `INVALID_AGENT_SIG` revocation
-3. **Interactive Strategy Console & One-Command Launcher (`apps/console`, `scripts/demo.mjs`)**:
-   - Responsive institutional mission-control UI (`apps/console`) with live Testnet hydration, graceful offline Verified Testnet Snapshot fallback, 6 interactive scenario triggers, client-side Browser ML-DSA-65 Inspector (`1,952 B` PK / `3,309 B` Sig / `orbitguard-pq-v1`), and responsive On-Chain Audit Timeline
+3. **Developer & Ops CLI (`packages/cli` — `@orbitguard/cli`)**:
+   - Scriptable CLI implementing `status`, `init-vault`, `pay <url>`, `freeze`, `unfreeze`, and `rotate-key` with `--json` structured envelopes, `0600` local config persistence (`*.orbitguard.json`), local ML-DSA-65 signing, and exit-code `2` mapping for on-chain policy rejections
+   - Live Stellar Testnet query verified via `pnpm orbitguard status --account CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC --json`
+4. **Full-Bleed Non-Custodial Strategy Console V3 & One-Command Launcher (`apps/console`, `scripts/demo.mjs`)**:
+   - Full-bleed edge-to-edge zero-scroll (`100dvh`) mission-control UI (`apps/console`) with live Testnet hydration, graceful offline Verified Testnet Snapshot fallback, Non-Custodial Browser ML-DSA-65 Vault Manager (`VaultsModal` with PBKDF2-SHA256 + AES-256-GCM encrypted backups & safe non-secret `.env.orbitguard` export), Inline Custom Payment Probe, 6 interactive scenario triggers, 4-Act Guided Judge Tour, Live On-Chain Policy Settings (signed locally in browser memory), Browser PQ Lab, and On-Chain Audit Feed
    - One-command `pnpm demo` launching both `@orbitguard/mpp-sandbox` (`127.0.0.1:3042`) and `@orbitguard/console` (`127.0.0.1:5173`) with clean Ctrl+C teardown
-   - Verified in muted headless Chromium across desktop (`1440x900`) and mobile (`390x844`) with 0 console errors, 0 page errors, and screenshots saved at `docs/screenshots/console-desktop.png` and `docs/screenshots/console-pq-widget.png`
-4. **Judge-Ready Packaging & Green CI**:
-   - `README.md` with Mermaid architecture diagram, screenshots, verified Testnet tables, `How to Run`, and honest scope boundaries
-   - `AGENTS.md` runbook, `.env.example` (zero secrets), and GitHub Actions CI covering Rust (`fmt`, `clippy`, `test`, `stellar contract build`) + Node 22 (`typecheck`, `lint`, `test`, `build`)
+   - Verified in muted headless Chromium with full-bleed zero-scroll geometry, 0 console errors, 0 page errors, and crisp screenshots saved at `docs/screenshots/console-desktop.png`, `docs/screenshots/console-vault-modal.png`, `docs/screenshots/console-policy-modal.png`, and `docs/screenshots/console-pq-widget.png`
+5. **Judge-Ready Packaging, Honest Security Posture & Green CI**:
+   - 32 deterministic Vitest tests (SDK + MPP Sandbox + Non-Custodial Relayer + CLI + Console UI + Browser Keystore) + 22 Rust tests passing
+   - `README.md`, `AGENTS.md`, `.env.example` (zero secrets; `.env.orbitguard` and `*.orbitguard.json` gitignored), honest **Protocol 30 Testnet Beta — Unaudited Smart Contracts** disclosure, and GitHub Actions CI covering Rust (`fmt`, `clippy`, `test`, `stellar contract build`) + Node 22 (`typecheck`, `lint`, `test`, `build`, CLI smoke check)

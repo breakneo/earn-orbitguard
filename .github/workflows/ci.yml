@@ -49,8 +49,8 @@ jobs:
           stellar contract build
           ls -lh target/wasm32v1-none/release/*.wasm
 
-  node-sdk-sandbox-console:
-    name: TypeScript SDK, MPP Sandbox & Console (typecheck, lint, test, build)
+  node-sdk-sandbox-cli-console:
+    name: TypeScript SDK, MPP Sandbox, CLI & Console (typecheck, lint, test, build)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -68,18 +68,20 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run TypeScript typecheck across SDK, Sandbox & Console
+      - name: Run TypeScript typecheck across SDK, Sandbox, CLI & Console
         run: pnpm typecheck
 
       - name: Run ESLint across packages, apps & scripts
         run: pnpm lint
 
-      - name: Run deterministic Vitest unit, integration & UI tests
+      - name: Run deterministic Vitest unit, integration, CLI & UI tests
         run: pnpm test
 
-      - name: Build SDK, MPP Sandbox & production Console bundle
+      - name: Build SDK, MPP Sandbox, CLI & production Console bundle
         run: |
           pnpm build
+          test -f packages/cli/dist/bin.js
+          pnpm orbitguard --version --json
           test -f apps/console/dist/index.html
           ls -lh apps/console/dist/assets/
 

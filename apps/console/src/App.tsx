@@ -1,23 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionGrid } from "./components/ActionGrid";
 import { AuditFeed } from "./components/AuditFeed";
+import { CustomPaymentProbe } from "./components/CustomPaymentProbe";
 import { ExecutionStatusBar } from "./components/ExecutionStatusBar";
 import { IntegrateModal } from "./components/IntegrateModal";
 import { KpiStrip } from "./components/KpiStrip";
 import { MissionHeader } from "./components/MissionHeader";
 import { PolicySettingsModal } from "./components/PolicySettingsModal";
 import { PqLabModal } from "./components/PqLabModal";
+import { VaultsModal } from "./components/VaultsModal";
 import {
   activityToTimelineItems,
   loadVerifiedBaseline,
 } from "./data/verifiedSnapshot";
 import {
+  attachExternalVault,
+  executeCustomPaymentProbe,
   executeSandboxScenario,
   fetchSandboxAccountState,
   fetchSandboxHealth,
+  prepareGovernanceAction,
+  provisionNonCustodialVault,
+  selectVault,
+  submitSignedGovernanceAction,
   updateSandboxPolicy,
 } from "./lib/api";
-import { formatErrorTag } from "./lib/format";
+import { formatErrorTag, truncateMiddle } from "./lib/format";
+import {
+  generateBrowserGuardianKeypair,
+  signGovernanceDigestInBrowser,
+  type BrowserGuardianKeyMaterial,
+} from "./lib/vaultKeystore";
 import type {
   AuditTimelineItem,
   ConnectionMode,
@@ -28,6 +41,7 @@ import type {
   ScenarioExecutionResult,
   SerializedAccountSnapshot,
   TourProgressState,
+  VaultSummary,
 } from "./types";
 
 const MAX_AUTO_RETRIES = 10;
@@ -159,8 +173,16 @@ export function App() {
   const [liveTimeline, setLiveTimeline] = useState<AuditTimelineItem[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
+  // Pillar 2: Multi-vault registry + browser-local ML-DSA-65 private keys (NEVER sent over HTTP!)
+  const [vaults, setVaults] = useState<VaultSummary[]>([]);
+  const [activeVault, setActiveVault] = useState<VaultSummary | null>(null);
+  const [browserVaultKeys, setBrowserVaultKeys] = useState<
+    Record<string, BrowserGuardianKeyMaterial>
+  >({});
+
   const [runningScenario, setRunningScenario] =
     useState<DemoScenarioName | null>(null);
+  const [isRunningCustomProbe, setIsRunningCustomProbe] = useState(false);
   const [isUpdatingPolicy, setIsUpdatingPolicy] = useState(false);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [busyMode, setBusyMode] = useState<"payment" | "governance">("payment");
@@ -173,6 +195,14 @@ export function App() {
   const retryCountRef = useRef(0);
   const mountedRef = useRef(true);
   const tourCancelRequestedRef = useRef(false);
+
+  const activeBrowserKey = browserVaultKeys[account.accountContractId] ?? null;
+  const hasBrowserGuardianKey = activeBrowserKey !== null;
+
+  const canRunGovernance =
+    connectionMode === "live" &&
+    (hasBrowserGuardianKey ||
+      Boolean(activeVault?.hasServerGuardianKey ?? demoScenariosReady));
 
   const announce = useCallback((message: string) => {
     setAnnouncement("");
@@ -191,6 +221,11 @@ export function App() {
       setMerchants(state.merchants);
       setRevokedAgentKeys(state.revokedAgentKeys ?? []);
       setLiveTimeline(activityToTimelineItems(state.recentActivity));
+      if (state.activeVault) setActiveVault(state.activeVault);
+      if (state.vaults) setVaults(state.vaults);
+      if (state.activeVault) {
+        setDemoScenariosReady(Boolean(state.activeVault.canRunAgentPayments));
+      }
     } catch {
       // Keep already-applied snapshot
     }
@@ -216,6 +251,12 @@ export function App() {
         setRevokedAgentKeys(state.revokedAgentKeys ?? []);
         setLiveTimeline(activityToTimelineItems(state.recentActivity));
         setDemoScenariosReady(Boolean(health.demoScenariosReady));
+        if (state.activeVault ?? health.activeVault) {
+          setActiveVault(state.activeVault ?? health.activeVault ?? null);
+        }
+        if (state.vaults ?? health.vaults) {
+          setVaults(state.vaults ?? health.vaults ?? []);
+        }
         setConnectionMode("live");
         setLastError(null);
         retryCountRef.current = 0;
@@ -269,35 +310,211 @@ export function App() {
     };
   }, [syncWithSandbox]);
 
+  /**
+   * Executes a single non-custodial governance step strictly in browser memory:
+   * 1) POST /api/governance/prepare -> fetches exact on-chain nonce, expiresAt, actionDigestHex
+   * 2) ml_dsa65.sign(digest, browserKey.secretKey, { context: "orbitguard-pq-v1" }) LOCALLY
+   * 3) POST /api/governance/submit -> sends ONLY the 3,309-byte signature to relayer!
+   */
+  const runBrowserSignedGovernanceStep = useCallback(
+    async (params: {
+      action: "freeze" | "unfreeze" | "rotate_agent_key" | "update_policy";
+      actionParams?: Record<string, unknown>;
+      browserKey: BrowserGuardianKeyMaterial;
+      accountContractId: string;
+    }) => {
+      const preparedRes = await prepareGovernanceAction({
+        action: params.action,
+        params: params.actionParams,
+        accountContractId: params.accountContractId,
+      });
+      const { prepared } = preparedRes;
+
+      const signed = signGovernanceDigestInBrowser(
+        prepared.actionDigestHex,
+        params.browserKey.secretKey,
+      );
+
+      return submitSignedGovernanceAction({
+        action: params.action,
+        nonce: prepared.nonce,
+        expiresAt: prepared.expiresAt,
+        signatureHex: signed.signatureHex,
+        params: prepared.params,
+        accountContractId: prepared.accountContractId,
+        guardianContractId: prepared.guardianContractId,
+      });
+    },
+    [],
+  );
+
+  /**
+   * Executes governance scenarios (`pq_freeze_and_block`, `pq_rotate_and_unfreeze`, etc.)
+   * using browser-local ML-DSA-65 signing whenever the active vault is browser-owned.
+   */
+  const executeBrowserGovernanceScenario = useCallback(
+    async (
+      scenario: DemoScenarioName,
+      browserKey: BrowserGuardianKeyMaterial,
+      currentAccount: SerializedAccountSnapshot,
+    ): Promise<ExecutionVerdict> => {
+      const started = Date.now();
+
+      if (scenario === "pq_freeze_and_block") {
+        const res = await runBrowserSignedGovernanceStep({
+          action: "freeze",
+          browserKey,
+          accountContractId: currentAccount.accountContractId,
+        });
+        if (!res.ok || !res.result) {
+          throw new Error(res.detail ?? "Browser-signed freeze rejected.");
+        }
+        setAccount(res.accountState);
+        setMerchants(res.merchants);
+        await refreshAccountStateOnly();
+        return {
+          mode: "governance",
+          tone: res.result.policyError ? "warn" : "pq",
+          badge: res.result.policyError ? "Blocked On-Chain" : "PQ Confirmed",
+          custodyTag: "Browser ML-DSA-65 Signed (Non-Custodial)",
+          headline: res.result.summary,
+          errorTag: res.result.policyError
+            ? formatErrorTag(
+                res.result.policyError.code,
+                res.result.policyError.contractErrorNumber,
+              )
+            : undefined,
+          durationMs: Date.now() - started,
+          txHash: res.result.txHash,
+          stellarExpertUrl: res.result.links.stellarExpert,
+        };
+      }
+
+      if (scenario === "pq_unfreeze") {
+        const res = await runBrowserSignedGovernanceStep({
+          action: "unfreeze",
+          browserKey,
+          accountContractId: currentAccount.accountContractId,
+        });
+        if (!res.ok || !res.result) {
+          throw new Error(res.detail ?? "Browser-signed unfreeze rejected.");
+        }
+        setAccount(res.accountState);
+        setMerchants(res.merchants);
+        await refreshAccountStateOnly();
+        return {
+          mode: "governance",
+          tone: "pq",
+          badge: "PQ Confirmed",
+          custodyTag: "Browser ML-DSA-65 Signed (Non-Custodial)",
+          headline: res.result.summary,
+          durationMs: Date.now() - started,
+          txHash: res.result.txHash,
+          stellarExpertUrl: res.result.links.stellarExpert,
+        };
+      }
+
+      // pq_rotate_agent or pq_rotate_and_unfreeze
+      const rotRes = await runBrowserSignedGovernanceStep({
+        action: "rotate_agent_key",
+        browserKey,
+        accountContractId: currentAccount.accountContractId,
+      });
+      if (!rotRes.ok || !rotRes.result) {
+        throw new Error(
+          rotRes.detail ?? "Browser-signed key rotation rejected.",
+        );
+      }
+
+      let latestState = rotRes.accountState;
+      let secondaryTx: ExecutionVerdict["secondaryTx"];
+
+      if (scenario === "pq_rotate_and_unfreeze" && latestState.frozen) {
+        const unfRes = await runBrowserSignedGovernanceStep({
+          action: "unfreeze",
+          browserKey,
+          accountContractId: currentAccount.accountContractId,
+        });
+        if (!unfRes.ok || !unfRes.result) {
+          throw new Error(unfRes.detail ?? "Browser-signed unfreeze rejected.");
+        }
+        latestState = unfRes.accountState;
+        secondaryTx = {
+          label: "Unfreeze Tx",
+          txHash: unfRes.result.txHash,
+          stellarExpertUrl: unfRes.result.links.stellarExpert,
+        };
+      }
+
+      setAccount(latestState);
+      setMerchants(rotRes.merchants);
+      await refreshAccountStateOnly();
+
+      return {
+        mode: "governance",
+        tone: "pq",
+        badge: "PQ Confirmed",
+        custodyTag: "Browser ML-DSA-65 Signed (Non-Custodial)",
+        headline: secondaryTx
+          ? `Browser ML-DSA-65 rotated agent key (nonce ${rotRes.result.nonce}) & unfroze vault; old key revoked.`
+          : rotRes.result.summary,
+        durationMs: Date.now() - started,
+        txHash: rotRes.result.txHash,
+        stellarExpertUrl: rotRes.result.links.stellarExpert,
+        secondaryTx,
+      };
+    },
+    [refreshAccountStateOnly, runBrowserSignedGovernanceStep],
+  );
+
   const handleRunScenario = useCallback(
     async (payload: {
       scenario: DemoScenarioName;
       amountXlm?: string;
       chunks?: number;
-    }): Promise<ScenarioExecutionResult | null> => {
+    }): Promise<ExecutionVerdict | null> => {
       const gov = isGovernanceScenario(payload.scenario);
+      const useBrowserKey = gov && activeBrowserKey !== null;
+
       setRunningScenario(payload.scenario);
       setBusyMode(gov ? "governance" : "payment");
       setBusyLabel(
-        `Executing ${payload.scenario.replaceAll("_", " ")} on Stellar Testnet...`,
+        useBrowserKey
+          ? `Signing ${payload.scenario.replaceAll("_", " ")} locally in browser (ML-DSA-65) & relaying...`
+          : `Executing ${payload.scenario.replaceAll("_", " ")} on Stellar Testnet...`,
       );
       setLastError(null);
       announce(
-        `Executing ${payload.scenario.replaceAll("_", " ")} on Stellar Testnet.`,
+        useBrowserKey
+          ? `Signing ${payload.scenario.replaceAll("_", " ")} in browser with ML-DSA-65.`
+          : `Executing ${payload.scenario.replaceAll("_", " ")} on Stellar Testnet.`,
       );
 
       try {
+        if (useBrowserKey && activeBrowserKey) {
+          const nextVerdict = await executeBrowserGovernanceScenario(
+            payload.scenario,
+            activeBrowserKey,
+            account,
+          );
+          if (!mountedRef.current) return null;
+          setVerdict(nextVerdict);
+          announce(nextVerdict.headline);
+          return nextVerdict;
+        }
+
         const response = await executeSandboxScenario(payload);
         if (!mountedRef.current) return null;
 
         const { result } = response;
-        setVerdict(scenarioToVerdict(result));
+        const nextVerdict = scenarioToVerdict(result);
+        setVerdict(nextVerdict);
         if (result.afterState) {
           setAccount(result.afterState);
         }
         await refreshAccountStateOnly();
         announce(result.summary);
-        return result;
+        return nextVerdict;
       } catch (err) {
         if (!mountedRef.current) return null;
         const message =
@@ -314,20 +531,135 @@ export function App() {
         }
       }
     },
+    [
+      account,
+      activeBrowserKey,
+      announce,
+      executeBrowserGovernanceScenario,
+      refreshAccountStateOnly,
+    ],
+  );
+
+  const handleCustomPaymentProbe = useCallback(
+    async (payload: { amountXlm: string; merchantAddress: string }) => {
+      setIsRunningCustomProbe(true);
+      setBusyMode("payment");
+      setBusyLabel(
+        `Probing ${payload.amountXlm} XLM → ${truncateMiddle(payload.merchantAddress, 6, 4)} via HTTP 402 & __check_auth...`,
+      );
+      setLastError(null);
+      announce(
+        `Sending custom payment probe of ${payload.amountXlm} XLM on Stellar Testnet.`,
+      );
+
+      try {
+        const res = await executeCustomPaymentProbe(payload);
+        if (!mountedRef.current) return;
+
+        const { result } = res;
+        if (res.accountState) setAccount(res.accountState);
+        if (res.merchants) setMerchants(res.merchants);
+
+        const errorTag = result.policyError
+          ? formatErrorTag(
+              result.policyError.code,
+              result.policyError.contractErrorNumber,
+            )
+          : undefined;
+
+        setVerdict({
+          mode: "payment",
+          tone:
+            result.status === "SETTLED"
+              ? "ok"
+              : result.status === "BLOCKED_ON_CHAIN"
+                ? "warn"
+                : "danger",
+          badge:
+            result.status === "SETTLED"
+              ? "Custom Settled"
+              : result.status === "BLOCKED_ON_CHAIN"
+                ? "Blocked On-Chain"
+                : "Failed",
+          headline: result.summary,
+          errorTag,
+          durationMs: result.durationMs,
+          txHash: result.txHash,
+          stellarExpertUrl: result.links?.stellarExpert,
+        });
+
+        await refreshAccountStateOnly();
+        announce(result.summary);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        const message =
+          err instanceof Error ? err.message : "Custom payment probe failed.";
+        setLastError(message);
+        announce(`Custom payment probe failed: ${message}`);
+      } finally {
+        if (mountedRef.current) {
+          setIsRunningCustomProbe(false);
+          setBusyLabel(null);
+        }
+      }
+    },
     [announce, refreshAccountStateOnly],
   );
 
   const handlePolicyUpdate = useCallback(
     async (payload: PolicyUpdateRequest): Promise<boolean> => {
+      const useBrowserKey = activeBrowserKey !== null;
       setIsUpdatingPolicy(true);
       setBusyMode("governance");
       setBusyLabel(
-        "Signing CAP-87 ML-DSA-65 policy update and submitting to Stellar Testnet...",
+        useBrowserKey
+          ? "Signing policy update locally in browser (ML-DSA-65) & relaying..."
+          : "Signing CAP-87 ML-DSA-65 policy update and submitting to Stellar Testnet...",
       );
       setLastError(null);
       announce("Signing ML-DSA-65 policy update on Stellar Testnet.");
 
       try {
+        if (useBrowserKey && activeBrowserKey) {
+          const res = await runBrowserSignedGovernanceStep({
+            action: "update_policy",
+            actionParams: {
+              ...(payload.dailyLimitXlm !== undefined
+                ? { dailyLimitXlm: payload.dailyLimitXlm }
+                : {}),
+              ...(payload.maxPerTxXlm !== undefined
+                ? { maxPerTxXlm: payload.maxPerTxXlm }
+                : {}),
+              ...(payload.allowlist !== undefined
+                ? { allowlist: payload.allowlist }
+                : {}),
+            },
+            browserKey: activeBrowserKey,
+            accountContractId: account.accountContractId,
+          });
+          if (!mountedRef.current) return false;
+          if (!res.ok || !res.result) {
+            throw new Error(
+              res.detail ?? "Browser-signed policy update rejected on-chain.",
+            );
+          }
+          setAccount(res.accountState);
+          setMerchants(res.merchants);
+          setVerdict({
+            mode: "governance",
+            tone: "pq",
+            badge: "Policy Updated",
+            custodyTag: "Browser ML-DSA-65 Signed (Non-Custodial)",
+            headline: res.result.summary,
+            durationMs: res.result.durationMs,
+            txHash: res.result.txHash,
+            stellarExpertUrl: res.result.links.stellarExpert,
+          });
+          await refreshAccountStateOnly();
+          announce(res.result.summary);
+          return true;
+        }
+
         const response = await updateSandboxPolicy(payload);
         if (!mountedRef.current) return false;
 
@@ -374,7 +706,179 @@ export function App() {
         }
       }
     },
+    [
+      account.accountContractId,
+      activeBrowserKey,
+      announce,
+      refreshAccountStateOnly,
+      runBrowserSignedGovernanceStep,
+    ],
+  );
+
+  // Pillar 2: Create Non-Custodial Vault (keygen strictly in browser, send ONLY public key!)
+  const handleCreateNonCustodialVault = useCallback(
+    async (params: {
+      label: string;
+      dailyLimitXlm: string;
+      maxPerTxXlm: string;
+    }): Promise<boolean> => {
+      const started = Date.now();
+      setBusyMode("governance");
+      setBusyLabel(
+        "Generating ML-DSA-65 keypair in browser & deploying non-custodial vault on Testnet...",
+      );
+      setLastError(null);
+
+      try {
+        // Keypair generated strictly inside browser memory — secret key NEVER transmitted!
+        const keyMaterial = generateBrowserGuardianKeypair();
+
+        const res = await provisionNonCustodialVault({
+          label: params.label,
+          guardianPublicKeyHex: keyMaterial.publicKeyHex,
+          dailyLimitXlm: params.dailyLimitXlm,
+          maxPerTxXlm: params.maxPerTxXlm,
+        });
+        if (!mountedRef.current) return false;
+
+        // Store secret key strictly in browser state keyed by deployed accountContractId
+        setBrowserVaultKeys((prev) => ({
+          ...prev,
+          [res.accountState.accountContractId]: keyMaterial,
+        }));
+        setActiveVault(res.vault);
+        setVaults(res.vaults);
+        setAccount(res.accountState);
+        setMerchants(res.merchants);
+        setDemoScenariosReady(Boolean(res.vault.canRunAgentPayments));
+
+        const accountDeployTx = res.provisioningTransactions.find((t) =>
+          t.action.includes("orbitguard_account"),
+        );
+
+        setVerdict({
+          mode: "governance",
+          tone: "pq",
+          badge: "Vault Deployed",
+          custodyTag: "Browser ML-DSA-65 Key (Non-Custodial)",
+          headline: `Non-custodial vault "${res.vault.label}" deployed on Testnet (${truncateMiddle(res.accountState.accountContractId, 6, 5)}); ML-DSA-65 private key never left browser.`,
+          durationMs: Date.now() - started,
+          txHash: accountDeployTx?.txHash,
+          stellarExpertUrl: accountDeployTx?.stellarExpertUrl,
+        });
+
+        await refreshAccountStateOnly();
+        announce(
+          `Non-custodial vault ${res.vault.label} deployed on Stellar Testnet.`,
+        );
+        return true;
+      } catch (err) {
+        if (!mountedRef.current) return false;
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Non-custodial vault provisioning failed.";
+        setLastError(message);
+        announce(`Vault provisioning failed: ${message}`);
+        return false;
+      } finally {
+        if (mountedRef.current) {
+          setBusyLabel(null);
+        }
+      }
+    },
     [announce, refreshAccountStateOnly],
+  );
+
+  const handleSelectVault = useCallback(
+    async (vaultId: string) => {
+      setBusyMode("governance");
+      setBusyLabel("Switching active OrbitGuard vault...");
+      setLastError(null);
+      try {
+        const res = await selectVault(vaultId);
+        if (!mountedRef.current) return;
+        setActiveVault(res.vault);
+        setVaults(res.vaults);
+        setAccount(res.accountState);
+        setMerchants(res.merchants);
+        setRevokedAgentKeys(res.revokedAgentKeys ?? []);
+        setLiveTimeline(activityToTimelineItems(res.recentActivity));
+        setDemoScenariosReady(Boolean(res.vault.canRunAgentPayments));
+        announce(`Switched active vault to ${res.vault.label}.`);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        const message =
+          err instanceof Error ? err.message : "Failed to switch vault.";
+        setLastError(message);
+      } finally {
+        if (mountedRef.current) {
+          setBusyLabel(null);
+        }
+      }
+    },
+    [announce],
+  );
+
+  const handleAttachExternalVault = useCallback(
+    async (params: {
+      accountContractId: string;
+      label?: string;
+    }): Promise<boolean> => {
+      setBusyMode("governance");
+      setBusyLabel(
+        `Reading live on-chain state for ${truncateMiddle(params.accountContractId, 6, 5)}...`,
+      );
+      setLastError(null);
+      try {
+        const res = await attachExternalVault(params);
+        if (!mountedRef.current) return false;
+        setActiveVault(res.vault);
+        setVaults(res.vaults);
+        setAccount(res.accountState);
+        setMerchants(res.merchants);
+        setDemoScenariosReady(Boolean(res.vault.canRunAgentPayments));
+        await refreshAccountStateOnly();
+        announce(`Attached Testnet vault ${res.vault.label}.`);
+        return true;
+      } catch (err) {
+        if (!mountedRef.current) return false;
+        const message =
+          err instanceof Error ? err.message : "Failed to attach Testnet vault.";
+        setLastError(message);
+        return false;
+      } finally {
+        if (mountedRef.current) {
+          setBusyLabel(null);
+        }
+      }
+    },
+    [announce, refreshAccountStateOnly],
+  );
+
+  const handleImportDecryptedKey = useCallback(
+    async (params: {
+      accountContractId: string;
+      guardianContractId: string;
+      label: string;
+      keyMaterial: BrowserGuardianKeyMaterial;
+    }): Promise<boolean> => {
+      setBrowserVaultKeys((prev) => ({
+        ...prev,
+        [params.accountContractId]: params.keyMaterial,
+      }));
+      if (connectionMode === "live") {
+        await handleAttachExternalVault({
+          accountContractId: params.accountContractId,
+          label: params.label,
+        });
+      }
+      announce(
+        `Restored browser ML-DSA-65 key for ${truncateMiddle(params.accountContractId, 6, 5)}.`,
+      );
+      return true;
+    },
+    [announce, connectionMode, handleAttachExternalVault],
   );
 
   const handleStartTour = useCallback(async () => {
@@ -383,8 +887,9 @@ export function App() {
 
     tourCancelRequestedRef.current = false;
     const tourStarted = Date.now();
-    let lastCompletedResult: ScenarioExecutionResult | null = null;
+    let lastCompletedVerdict: ExecutionVerdict | null = null;
     let completedSteps = 0;
+    let latestAccountSnapshot = account;
 
     setLastError(null);
 
@@ -404,21 +909,42 @@ export function App() {
       });
       setRunningScenario(step.payload.scenario);
       setBusyMode(step.mode);
-      setBusyLabel(`Step ${stepNum}/${FOUR_ACT_TOUR_STEPS.length}: ${step.label}`);
-      announce(`Tour Step ${stepNum} of ${FOUR_ACT_TOUR_STEPS.length}: ${step.label}`);
+      setBusyLabel(
+        `Step ${stepNum}/${FOUR_ACT_TOUR_STEPS.length}: ${step.label}`,
+      );
+      announce(
+        `Tour Step ${stepNum} of ${FOUR_ACT_TOUR_STEPS.length}: ${step.label}`,
+      );
 
       try {
-        const response = await executeSandboxScenario(step.payload);
-        if (!mountedRef.current) return;
+        if (step.mode === "governance" && activeBrowserKey) {
+          const stepVerdict = await executeBrowserGovernanceScenario(
+            step.payload.scenario,
+            activeBrowserKey,
+            latestAccountSnapshot,
+          );
+          if (!mountedRef.current) return;
+          lastCompletedVerdict = stepVerdict;
+          completedSteps = stepNum;
+          setVerdict(stepVerdict);
+          const fresh = await fetchSandboxAccountState();
+          latestAccountSnapshot = fresh.account;
+          setAccount(fresh.account);
+        } else {
+          const response = await executeSandboxScenario(step.payload);
+          if (!mountedRef.current) return;
 
-        const { result } = response;
-        lastCompletedResult = result;
-        completedSteps = stepNum;
-        setVerdict(scenarioToVerdict(result));
-        if (result.afterState) {
-          setAccount(result.afterState);
+          const { result } = response;
+          const stepVerdict = scenarioToVerdict(result);
+          lastCompletedVerdict = stepVerdict;
+          completedSteps = stepNum;
+          setVerdict(stepVerdict);
+          if (result.afterState) {
+            latestAccountSnapshot = result.afterState;
+            setAccount(result.afterState);
+          }
+          await refreshAccountStateOnly();
         }
-        await refreshAccountStateOnly();
       } catch (err) {
         if (!mountedRef.current) return;
         const message =
@@ -440,15 +966,13 @@ export function App() {
 
     if (wasCancelled) {
       setVerdict({
-        mode: lastCompletedResult && isGovernanceScenario(lastCompletedResult.scenario)
-          ? "governance"
-          : "payment",
+        mode: lastCompletedVerdict?.mode ?? "payment",
         tone: "warn",
         badge: "Tour Stopped",
         headline: `Guided tour stopped after Step ${completedSteps}/${FOUR_ACT_TOUR_STEPS.length}.`,
         durationMs: Date.now() - tourStarted,
-        txHash: lastCompletedResult?.txHash,
-        stellarExpertUrl: lastCompletedResult?.links?.stellarExpert,
+        txHash: lastCompletedVerdict?.txHash,
+        stellarExpertUrl: lastCompletedVerdict?.stellarExpertUrl,
       });
       announce(`4-Act Tour stopped after Step ${completedSteps}.`);
     } else if (completedSteps === FOUR_ACT_TOUR_STEPS.length) {
@@ -456,27 +980,28 @@ export function App() {
         mode: "governance",
         tone: "ok",
         badge: "Tour Complete",
+        custodyTag: activeBrowserKey
+          ? "Browser ML-DSA-65 Signed (Non-Custodial)"
+          : undefined,
         headline:
           "Full 4-Act Tour verified (6/6): charge, over-cap block, untrusted block, PQ freeze, frozen block, and key rotation.",
         durationMs: Date.now() - tourStarted,
-        txHash: lastCompletedResult?.txHash,
-        stellarExpertUrl: lastCompletedResult?.links?.stellarExpert,
-        secondaryTx: lastCompletedResult?.secondaryTxHashes?.[0]
-          ? {
-              label: "Unfreeze Tx",
-              txHash: lastCompletedResult.secondaryTxHashes[0].txHash,
-              stellarExpertUrl:
-                lastCompletedResult.secondaryTxHashes[0].links.stellarExpert,
-            }
-          : undefined,
+        txHash: lastCompletedVerdict?.txHash,
+        stellarExpertUrl: lastCompletedVerdict?.stellarExpertUrl,
+        secondaryTx: lastCompletedVerdict?.secondaryTx,
       });
-      announce("Full 4-Act Tour completed: all 6 Stellar Testnet steps verified.");
+      announce(
+        "Full 4-Act Tour completed: all 6 Stellar Testnet steps verified.",
+      );
     }
   }, [
+    account,
+    activeBrowserKey,
     announce,
     busyLabel,
     connectionMode,
     demoScenariosReady,
+    executeBrowserGovernanceScenario,
     refreshAccountStateOnly,
     tour.active,
   ]);
@@ -488,13 +1013,20 @@ export function App() {
   }, [announce]);
 
   const handleOfflineClick = useCallback(() => {
+    if (connectionMode === "connecting") return;
     const msg =
-      "Local sandbox is offline. Start the stack with pnpm demo to execute live Stellar Testnet transactions.";
+      connectionMode === "live"
+        ? "This action requires an active signer on the selected vault. Open Vaults to switch or import a browser ML-DSA-65 key."
+        : "Local sandbox is offline. Start the stack with pnpm demo to execute live Stellar Testnet transactions.";
     setLastError(msg);
     announce(msg);
-  }, [announce]);
+  }, [announce, connectionMode]);
 
-  const isAnyBusy = busyLabel !== null || isUpdatingPolicy || tour.active;
+  const isAnyBusy =
+    busyLabel !== null ||
+    isUpdatingPolicy ||
+    isRunningCustomProbe ||
+    tour.active;
 
   return (
     <div className="app-shell">
@@ -511,16 +1043,19 @@ export function App() {
         {announcement}
       </div>
 
-      {/* Band 1: Compact Top Mission Bar (~52px) */}
+      {/* Band 1: Full-Bleed Compact Top Mission Bar (~50px) */}
       <MissionHeader
         account={account}
         connectionMode={connectionMode}
+        activeVault={activeVault}
+        hasBrowserGuardianKey={hasBrowserGuardianKey}
+        vaultCount={vaults.length}
         isRefreshing={isRefreshing}
         onRefresh={() => void syncWithSandbox({ manual: true })}
         onOpenModal={(modal) => setOpenModal(modal)}
       />
 
-      {/* Band 2: Pinned Top Live Execution Status Bar (~66px, always visible) */}
+      {/* Band 2: Pinned Full-Bleed Live Execution Status Bar (~62px) */}
       <ExecutionStatusBar
         connectionMode={connectionMode}
         demoScenariosReady={demoScenariosReady}
@@ -533,9 +1068,9 @@ export function App() {
         onCancelTour={handleCancelTour}
       />
 
-      {/* Band 3: Adaptive Two-Column Zero-Scroll Workspace */}
-      <main className="workspace-grid">
-        <div className="workspace-left">
+      {/* Band 3: Full-Bleed Edge-to-Edge Zero-Scroll Two-Column Workspace */}
+      <main className="workspace-grid" data-testid="workspace-grid">
+        <div className="workspace-left" data-testid="workspace-left">
           <KpiStrip
             account={account}
             revokedAgentKeys={revokedAgentKeys}
@@ -543,19 +1078,52 @@ export function App() {
             onAnnounce={announce}
           />
 
+          {/* Pillar 3: Inline Custom Payment & Merchant Probe */}
+          <CustomPaymentProbe
+            merchants={merchants}
+            connectionMode={connectionMode}
+            canRunPayments={demoScenariosReady}
+            isBusy={isAnyBusy}
+            isRunningCustom={isRunningCustomProbe}
+            onSendCustomProbe={(payload) => void handleCustomPaymentProbe(payload)}
+            onOfflineClick={handleOfflineClick}
+          />
+
           <ActionGrid
             account={account}
             merchants={merchants}
             connectionMode={connectionMode}
             demoScenariosReady={demoScenariosReady}
+            canRunGovernance={canRunGovernance}
+            isNonCustodialKey={hasBrowserGuardianKey}
             runningScenario={runningScenario}
             isBusy={isAnyBusy}
             onRunScenario={(payload) => void handleRunScenario(payload)}
             onOfflineClick={handleOfflineClick}
           />
+
+          {/* Compact Custody & Beta Security Telemetry Bar */}
+          <footer className="workspace-telemetry-footer">
+            <div className="telemetry-footer-left mono-code">
+              <span className="telemetry-vault-tag">
+                {activeVault?.label ?? "Default Sandbox"}
+              </span>
+              <span className="telemetry-sep" aria-hidden="true">·</span>
+              <span title={account.accountContractId}>
+                Acct {truncateMiddle(account.accountContractId, 4, 4)}
+              </span>
+              <span className="telemetry-sep" aria-hidden="true">·</span>
+              <span title={account.guardianContractId}>
+                PQ {truncateMiddle(account.guardianContractId, 4, 4)}
+              </span>
+            </div>
+            <span className="telemetry-beta-note">
+              Protocol 30 Testnet Beta · Unaudited smart contracts
+            </span>
+          </footer>
         </div>
 
-        <div className="workspace-right">
+        <div className="workspace-right" data-testid="workspace-right">
           <AuditFeed
             liveItems={liveTimeline}
             verifiedItems={baseline.verifiedTimeline}
@@ -563,14 +1131,32 @@ export function App() {
         </div>
       </main>
 
-      {/* 3 Native <dialog> Modals (Zero Main-Screen Clutter) */}
+      {/* 4 Native <dialog> Modals */}
+      <VaultsModal
+        open={openModal === "vaults"}
+        onClose={() => setOpenModal(null)}
+        connectionMode={connectionMode}
+        account={account}
+        merchants={merchants}
+        vaults={vaults}
+        activeVault={activeVault}
+        browserVaultKeys={browserVaultKeys}
+        isBusy={isAnyBusy}
+        onCreateNonCustodialVault={handleCreateNonCustodialVault}
+        onSelectVault={handleSelectVault}
+        onAttachExternalVault={handleAttachExternalVault}
+        onImportDecryptedKey={handleImportDecryptedKey}
+        onAnnounce={announce}
+      />
+
       <PolicySettingsModal
         open={openModal === "policy"}
         onClose={() => setOpenModal(null)}
         account={account}
         merchants={merchants}
         connectionMode={connectionMode}
-        demoScenariosReady={demoScenariosReady}
+        canSubmitGovernance={canRunGovernance}
+        isNonCustodialBrowserKey={hasBrowserGuardianKey}
         isSubmitting={isUpdatingPolicy}
         onSubmitPolicy={handlePolicyUpdate}
       />

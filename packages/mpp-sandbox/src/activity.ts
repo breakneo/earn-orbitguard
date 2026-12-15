@@ -15,12 +15,15 @@ export type ActivityKind =
 export type ActivityCategory = "payment" | "policy" | "governance";
 export type ActivityStatus = "settled" | "rejected";
 
+export type ActivityCustody = "SANDBOX" | "NON-CUSTODIAL";
+
 export interface ActivityEntry {
   id: string;
   timestamp: string;
   kind: ActivityKind;
   category?: ActivityCategory;
   status?: ActivityStatus;
+  custody?: ActivityCustody;
   endpoint?: string;
   scenario?: string;
   summary: string;

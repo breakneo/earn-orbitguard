@@ -14,6 +14,7 @@ import {
 
 interface ActionCardDef {
   id: DemoScenarioName;
+  group: "payment" | "governance";
   title: string;
   subtitle: string;
   badge: string;
@@ -34,6 +35,8 @@ interface ActionGridProps {
   };
   connectionMode: ConnectionMode;
   demoScenariosReady: boolean;
+  canRunGovernance: boolean;
+  isNonCustodialKey: boolean;
   runningScenario: DemoScenarioName | null;
   isBusy: boolean;
   onRunScenario: (payload: {
@@ -49,12 +52,16 @@ export function ActionGrid({
   merchants,
   connectionMode,
   demoScenariosReady,
+  canRunGovernance,
+  isNonCustodialKey,
   runningScenario,
   isBusy,
   onRunScenario,
   onOfflineClick,
 }: ActionGridProps) {
-  const isLiveReady = connectionMode === "live" && demoScenariosReady;
+  const isConnecting = connectionMode === "connecting";
+  const isPaymentReady = connectionMode === "live" && demoScenariosReady;
+  const isGovernanceReady = connectionMode === "live" && canRunGovernance;
   const isFrozen = account.frozen;
   const maxPerTxNum = Number.parseFloat(account.policy.maxPerTxXlm) || 5;
   const overCapXlm = formatXlm(maxPerTxNum + 3);
@@ -63,6 +70,7 @@ export function ActionGrid({
   const paymentActions: ActionCardDef[] = [
     {
       id: "allowed_payment",
+      group: "payment",
       title: "Allowed Charge",
       subtitle: isFrozen
         ? "Frozen account probe (ACCOUNT_FROZEN #1)"
@@ -74,6 +82,7 @@ export function ActionGrid({
     },
     {
       id: "stream_inference",
+      group: "payment",
       title: "Stream Inference",
       subtitle: "Metered Session",
       badge: "2 × 0.5 XLM",
@@ -83,6 +92,7 @@ export function ActionGrid({
     },
     {
       id: "over_budget",
+      group: "payment",
       title: "Over-Cap Probe",
       subtitle: `Expect Cap Rejection (> ${formatXlm(account.policy.maxPerTxXlm)} XLM)`,
       badge: `${overCapXlm} XLM`,
@@ -92,6 +102,7 @@ export function ActionGrid({
     },
     {
       id: "untrusted_merchant",
+      group: "payment",
       title: "Untrusted Vendor",
       subtitle: untrustedIsAllowlisted
         ? "Allowlisted via Policy (Expect Settle)"
@@ -106,18 +117,24 @@ export function ActionGrid({
   const guardianActions: ActionCardDef[] = [
     {
       id: "pq_freeze_and_block",
+      group: "governance",
       title: "Emergency Freeze",
-      subtitle: "ML-DSA-65 Instant Lock",
-      badge: "FIPS 204",
+      subtitle: isNonCustodialKey
+        ? "Browser ML-DSA-65 Instant Lock"
+        : "ML-DSA-65 Instant Lock",
+      badge: isNonCustodialKey ? "Browser PQ" : "FIPS 204",
       tone: "danger",
       buttonLabel: isFrozen ? "Re-Verify Freeze" : "Freeze Account",
       payload: { scenario: "pq_freeze_and_block" },
     },
     {
       id: "pq_rotate_and_unfreeze",
+      group: "governance",
       title: "Rotate Key & Unfreeze",
-      subtitle: "Revoke Old Agent + Restore",
-      badge: "Recovery",
+      subtitle: isNonCustodialKey
+        ? "Browser ML-DSA-65 Recovery"
+        : "Revoke Old Agent + Restore",
+      badge: isNonCustodialKey ? "Non-Custodial" : "Recovery",
       tone: "pq",
       buttonLabel: "Rotate & Restore",
       payload: { scenario: "pq_rotate_and_unfreeze" },
@@ -125,7 +142,11 @@ export function ActionGrid({
   ];
 
   const handleAction = (item: ActionCardDef) => {
-    if (!isLiveReady) {
+    if (isConnecting) {
+      return;
+    }
+    const ready = item.group === "governance" ? isGovernanceReady : isPaymentReady;
+    if (!ready) {
       onOfflineClick();
       return;
     }
@@ -149,6 +170,7 @@ export function ActionGrid({
 
   const renderCard = (item: ActionCardDef) => {
     const isThisRunning = runningScenario === item.id;
+    const ready = item.group === "governance" ? isGovernanceReady : isPaymentReady;
     return (
       <article
         key={item.id}
@@ -173,12 +195,18 @@ export function ActionGrid({
         <button
           type="button"
           className={`btn-action btn-action--${item.tone}`}
-          aria-disabled={!isLiveReady || isBusy ? "true" : undefined}
+          disabled={isConnecting}
+          aria-disabled={isConnecting || !ready || isBusy ? "true" : undefined}
           aria-busy={isThisRunning ? "true" : undefined}
           onClick={() => handleAction(item)}
           data-testid={`scenario-btn-${item.id}`}
         >
-          {isThisRunning ? (
+          {isConnecting ? (
+            <>
+              <span className="inline-spinner" aria-hidden="true" />
+              <span>Connecting...</span>
+            </>
+          ) : isThisRunning ? (
             <>
               <span className="inline-spinner" aria-hidden="true" />
               <span>Running on Testnet...</span>
@@ -231,7 +259,11 @@ export function ActionGrid({
       >
         <div className="action-group-head">
           <h2 id="group-guardian-heading">ML-DSA-65 Post-Quantum Guardian</h2>
-          <span className="group-meta mono-code">CAP-87 · orbitguard-pq-v1</span>
+          <span className="group-meta mono-code">
+            {isNonCustodialKey
+              ? "Browser ML-DSA-65 · Non-Custodial · orbitguard-pq-v1"
+              : "CAP-87 · orbitguard-pq-v1"}
+          </span>
         </div>
 
         <div className="action-grid action-grid--2x1">

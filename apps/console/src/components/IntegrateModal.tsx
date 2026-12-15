@@ -1,7 +1,14 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { copyToClipboard, truncateMiddle } from "../lib/format";
 import type { SerializedAccountSnapshot } from "../types";
-import { CheckCircleIcon, CopyIcon, ExternalLinkIcon } from "./Icons";
+import {
+  CheckCircleIcon,
+  CodeIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  ShieldAlertIcon,
+  TerminalIcon,
+} from "./Icons";
 import { ModalDialog } from "./ModalDialog";
 
 interface IntegrateModalProps {
@@ -11,15 +18,41 @@ interface IntegrateModalProps {
   onAnnounce: (message: string) => void;
 }
 
+type IntegrateTab = "cli" | "sdk";
+
 export function IntegrateModal({
   open,
   onClose,
   account,
   onAnnounce,
 }: IntegrateModalProps) {
+  const cliTabId = useId();
+  const sdkTabId = useId();
+  const [activeTab, setActiveTab] = useState<IntegrateTab>("cli");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const snippet = `import { Keypair } from "@stellar/stellar-sdk";
+  const cliSnippet = `# 1. Inspect live on-chain policy, balance & freeze state (zero sandbox needed)
+#    Account:  ${account.accountContractId}
+#    Guardian: ${account.guardianContractId}
+pnpm orbitguard status \\
+  --account ${account.accountContractId} \\
+  --json
+
+# 2. Initialize a local non-custodial ML-DSA-65 + Ed25519 Testnet vault (0600 file)
+pnpm orbitguard init-vault --daily 20 --per-tx 5 --out vault.orbitguard.json
+
+# 3. Execute an HTTP 402 MPP agent payment bounded by OrbitGuardAccount.__check_auth
+pnpm orbitguard pay http://127.0.0.1:3042/api/market-signal \\
+  --config vault.orbitguard.json \\
+  --amount 1.5 \\
+  --json
+
+# 4. Local CAP-87 ML-DSA-65 (orbitguard-pq-v1) emergency freeze, rotate & recovery
+pnpm orbitguard freeze     --config vault.orbitguard.json --json
+pnpm orbitguard rotate-key --config vault.orbitguard.json --json
+pnpm orbitguard unfreeze   --config vault.orbitguard.json --json`;
+
+  const sdkSnippet = `import { Keypair } from "@stellar/stellar-sdk";
 import { Mppx } from "mppx/client";
 import { OrbitGuardClient, xlmToStroops } from "@orbitguard/sdk";
 import { orbitguardStellarChargeClient } from "@orbitguard/mpp-sandbox";
@@ -51,13 +84,28 @@ const res = await mppx.fetch("http://127.0.0.1:3042/api/market-signal", {
 });
 console.log("Payment-Receipt:", res.headers.get("payment-receipt"));
 
-// 3. Enforce post-quantum governance via CAP-87 ML-DSA-65 (context: orbitguard-pq-v1)
-await client.updatePolicy({
+// 3. Enforce non-custodial governance via CAP-87 ML-DSA-65 (context: orbitguard-pq-v1)
+const prepared = await client.prepareGovernanceAction({
+  action: "update_policy",
+  dailyLimit: xlmToStroops("25"),
+  maxPerTx: xlmToStroops("5"),
+});
+// Sign prepared.actionDigest locally on hardware/browser, then relay only the 3,309-byte signature:
+await client.submitSignedGovernanceAction({
   feePayerKeypair: Keypair.fromSecret(process.env.FEE_PAYER_SECRET!),
-  guardianSecretKey: guardianSecretKeyBytes, // 4,032-byte FIPS 204 secret key
+  action: "update_policy",
+  nonce: prepared.nonce,
+  expiresAt: prepared.expiresAt,
+  signature: mlDsa65SignatureBytes, // 3,309-byte FIPS 204 signature
   dailyLimit: xlmToStroops("25"),
   maxPerTx: xlmToStroops("5"),
 });`;
+
+  const currentSnippet = activeTab === "cli" ? cliSnippet : sdkSnippet;
+  const currentFilename =
+    activeTab === "cli"
+      ? "orbitguard CLI · Direct Stellar Protocol 30 RPC"
+      : "orbitguard-agent.ts · @orbitguard/sdk + mppx";
 
   const handleCopy = async (id: string, value: string, label: string) => {
     const ok = await copyToClipboard(value);
@@ -74,8 +122,8 @@ await client.updatePolicy({
     <ModalDialog
       open={open}
       onClose={onClose}
-      title="Integrate OrbitGuard SDK"
-      subtitle="Drop-in TypeScript SDK for CAP-71 policy-bound AI agent HTTP 402 MPP payments and CAP-87 ML-DSA-65 governance."
+      title="Integrate OrbitGuard (CLI & TypeScript SDK)"
+      subtitle="Run directly from your terminal with @orbitguard/cli or embed @orbitguard/sdk for CAP-71 HTTP 402 MPP payments and non-custodial CAP-87 ML-DSA-65 governance."
       size="lg"
       testId="integrate-modal"
     >
@@ -150,24 +198,80 @@ await client.updatePolicy({
           </div>
         </div>
 
-        <div className="code-block-shell">
+        {/* Accessible CLI / SDK Tabs */}
+        <div className="modal-tablist" role="tablist" aria-label="Integration method">
+          <button
+            id={cliTabId}
+            type="button"
+            role="tab"
+            className="modal-tab"
+            aria-selected={activeTab === "cli"}
+            onClick={() => setActiveTab("cli")}
+            data-testid="integrate-tab-cli"
+          >
+            <TerminalIcon />
+            <span>CLI Quickstart</span>
+          </button>
+          <button
+            id={sdkTabId}
+            type="button"
+            role="tab"
+            className="modal-tab"
+            aria-selected={activeTab === "sdk"}
+            onClick={() => setActiveTab("sdk")}
+            data-testid="integrate-tab-sdk"
+          >
+            <CodeIcon />
+            <span>TypeScript SDK</span>
+          </button>
+        </div>
+
+        <div
+          role="tabpanel"
+          aria-labelledby={activeTab === "cli" ? cliTabId : sdkTabId}
+          className="code-block-shell"
+        >
           <div className="code-block-bar">
-            <span className="mono-code">orbitguard-agent.ts · Stellar Testnet Protocol 30</span>
+            <span className="mono-code">{currentFilename}</span>
             <button
               type="button"
               className="btn-primary btn-compact"
               onClick={() =>
-                void handleCopy("snippet", snippet, "TypeScript integration snippet")
+                void handleCopy(
+                  `snippet-${activeTab}`,
+                  currentSnippet,
+                  activeTab === "cli"
+                    ? "CLI Quickstart commands"
+                    : "TypeScript SDK snippet",
+                )
               }
               data-testid="copy-integrate-snippet-btn"
             >
-              {copiedKey === "snippet" ? <CheckCircleIcon /> : <CopyIcon />}
-              <span>{copiedKey === "snippet" ? "Copied Snippet" : "Copy Snippet"}</span>
+              {copiedKey === `snippet-${activeTab}` ? (
+                <CheckCircleIcon />
+              ) : (
+                <CopyIcon />
+              )}
+              <span>
+                {copiedKey === `snippet-${activeTab}`
+                  ? "Copied Snippet"
+                  : "Copy Snippet"}
+              </span>
             </button>
           </div>
           <pre className="code-pre" data-testid="integrate-code-snippet">
-            <code>{snippet}</code>
+            <code>{currentSnippet}</code>
           </pre>
+        </div>
+
+        <div className="modal-notice modal-notice--warn" role="note">
+          <ShieldAlertIcon />
+          <span>
+            <strong>Testnet Beta Security Notice:</strong> Production-architected
+            non-custodial stack targeting Stellar Testnet Protocol 30. Smart contracts
+            have not undergone a third-party security audit — do not use with
+            high-value Mainnet funds.
+          </span>
         </div>
       </div>
     </ModalDialog>

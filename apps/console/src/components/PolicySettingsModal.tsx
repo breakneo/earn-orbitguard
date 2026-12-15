@@ -23,7 +23,8 @@ interface PolicySettingsModalProps {
     untrusted: string;
   };
   connectionMode: ConnectionMode;
-  demoScenariosReady: boolean;
+  canSubmitGovernance: boolean;
+  isNonCustodialBrowserKey: boolean;
   isSubmitting: boolean;
   onSubmitPolicy: (payload: PolicyUpdateRequest) => Promise<boolean>;
 }
@@ -37,7 +38,8 @@ export function PolicySettingsModal({
   account,
   merchants,
   connectionMode,
-  demoScenariosReady,
+  canSubmitGovernance,
+  isNonCustodialBrowserKey,
   isSubmitting,
   onSubmitPolicy,
 }: PolicySettingsModalProps) {
@@ -46,14 +48,21 @@ export function PolicySettingsModal({
   const newMerchantId = useId();
   const errorBannerId = useId();
 
-  const [dailyLimitXlm, setDailyLimitXlm] = useState(account.policy.dailyLimitXlm);
+  const [dailyLimitXlm, setDailyLimitXlm] = useState(
+    account.policy.dailyLimitXlm,
+  );
   const [maxPerTxXlm, setMaxPerTxXlm] = useState(account.policy.maxPerTxXlm);
-  const [draftAllowlist, setDraftAllowlist] = useState<string[]>(account.allowlist);
+  const [draftAllowlist, setDraftAllowlist] = useState<string[]>(
+    account.allowlist,
+  );
   const [customMerchant, setCustomMerchant] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
-  const [merchantInputError, setMerchantInputError] = useState<string | null>(null);
+  const [merchantInputError, setMerchantInputError] = useState<string | null>(
+    null,
+  );
 
-  const isLiveReady = connectionMode === "live" && demoScenariosReady;
+  const isConnecting = connectionMode === "connecting";
+  const isLiveReady = connectionMode === "live" && canSubmitGovernance;
 
   // Sync draft state whenever modal opens or on-chain policy updates while closed
   useEffect(() => {
@@ -65,7 +74,12 @@ export function PolicySettingsModal({
       setFormError(null);
       setMerchantInputError(null);
     }
-  }, [open, account.policy.dailyLimitXlm, account.policy.maxPerTxXlm, account.allowlist]);
+  }, [
+    open,
+    account.policy.dailyLimitXlm,
+    account.policy.maxPerTxXlm,
+    account.allowlist,
+  ]);
 
   const untrustedIncluded = draftAllowlist.includes(merchants.untrusted);
 
@@ -118,10 +132,16 @@ export function PolicySettingsModal({
   const validateLimits = (): string | null => {
     const dailyTrim = dailyLimitXlm.trim();
     const perTxTrim = maxPerTxXlm.trim();
-    if (!POSITIVE_XLM_PATTERN.test(dailyTrim) || Number.parseFloat(dailyTrim) <= 0) {
+    if (
+      !POSITIVE_XLM_PATTERN.test(dailyTrim) ||
+      Number.parseFloat(dailyTrim) <= 0
+    ) {
       return "Daily Limit must be a positive XLM decimal (up to 7 decimal places).";
     }
-    if (!POSITIVE_XLM_PATTERN.test(perTxTrim) || Number.parseFloat(perTxTrim) <= 0) {
+    if (
+      !POSITIVE_XLM_PATTERN.test(perTxTrim) ||
+      Number.parseFloat(perTxTrim) <= 0
+    ) {
       return "Max Per-Tx Cap must be a positive XLM decimal (up to 7 decimal places).";
     }
     if (Number.parseFloat(perTxTrim) > Number.parseFloat(dailyTrim)) {
@@ -132,7 +152,7 @@ export function PolicySettingsModal({
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!isLiveReady || isSubmitting) return;
+    if (isConnecting || !isLiveReady || isSubmitting) return;
 
     const validationError = validateLimits();
     if (validationError) {
@@ -182,7 +202,10 @@ export function PolicySettingsModal({
           </div>
           <div>
             <dt>Allowlisted</dt>
-            <dd>{account.allowlist.length} merchant{account.allowlist.length === 1 ? "" : "s"}</dd>
+            <dd>
+              {account.allowlist.length} merchant
+              {account.allowlist.length === 1 ? "" : "s"}
+            </dd>
           </div>
           <div>
             <dt>Guardian Nonce</dt>
@@ -190,11 +213,25 @@ export function PolicySettingsModal({
           </div>
         </dl>
 
-        {!isLiveReady ? (
+        {isNonCustodialBrowserKey ? (
+          <div className="modal-notice modal-notice--ok" role="status">
+            <ShieldCheckIcon />
+            <span>
+              <strong>Non-Custodial Browser Signing Active:</strong> Signed
+              locally in browser memory via{" "}
+              <code className="mono-code">ml_dsa65.sign(..., orbitguard-pq-v1)</code>{" "}
+              and relayed via <code className="mono-code">/api/governance/submit</code>.
+            </span>
+          </div>
+        ) : !isLiveReady ? (
           <div className="modal-notice modal-notice--warn" role="status">
             <ShieldAlertIcon />
             <span>
-              Sandbox offline (Snapshot mode). Run <code className="mono-code">pnpm demo</code> to submit live ML-DSA-65 policy updates to Stellar Testnet.
+              {isConnecting
+                ? "Connecting to local Stellar Testnet sandbox..."
+                : connectionMode === "live"
+                  ? "Watch-only vault has no guardian key loaded. Import an encrypted key in Vaults or switch to a managed vault."
+                  : "Sandbox offline (Snapshot mode). Run pnpm demo to submit live ML-DSA-65 policy updates to Stellar Testnet."}
             </span>
           </div>
         ) : null}
@@ -277,7 +314,9 @@ export function PolicySettingsModal({
           <button
             type="button"
             className={`btn-toggle-vendor ${
-              untrustedIncluded ? "btn-toggle-vendor--remove" : "btn-toggle-vendor--add"
+              untrustedIncluded
+                ? "btn-toggle-vendor--remove"
+                : "btn-toggle-vendor--add"
             }`}
             onClick={handleToggleUntrusted}
             data-testid="toggle-untrusted-vendor-btn"
@@ -292,10 +331,14 @@ export function PolicySettingsModal({
 
           {draftAllowlist.length === 0 ? (
             <p className="allowlist-empty">
-              No merchants allowlisted. All AI agent transfers will be rejected with MERCHANT_NOT_ALLOWLISTED #6.
+              No merchants allowlisted. All AI agent transfers will be rejected
+              with MERCHANT_NOT_ALLOWLISTED #6.
             </p>
           ) : (
-            <ul className="allowlist-editor-list" data-testid="policy-allowlist-items">
+            <ul
+              className="allowlist-editor-list"
+              data-testid="policy-allowlist-items"
+            >
               {draftAllowlist.map((address) => (
                 <li key={address} className="allowlist-editor-item">
                   <div className="allowlist-addr-info">
@@ -377,18 +420,31 @@ export function PolicySettingsModal({
           <button
             type="submit"
             className="btn-primary"
-            disabled={!isLiveReady || isSubmitting}
+            disabled={isConnecting || !isLiveReady || isSubmitting}
             data-testid="policy-submit-btn"
           >
-            {isSubmitting ? (
+            {isConnecting ? (
               <>
                 <span className="inline-spinner" aria-hidden="true" />
-                <span>Signing &amp; Updating On-Chain...</span>
+                <span>Connecting...</span>
+              </>
+            ) : isSubmitting ? (
+              <>
+                <span className="inline-spinner" aria-hidden="true" />
+                <span>
+                  {isNonCustodialBrowserKey
+                    ? "Browser-Signing ML-DSA-65..."
+                    : "Signing & Updating On-Chain..."}
+                </span>
               </>
             ) : (
               <>
                 <KeyIcon />
-                <span>Sign with ML-DSA-65 &amp; Update On-Chain</span>
+                <span>
+                  {isNonCustodialBrowserKey
+                    ? "Sign Locally (ML-DSA-65) & Update On-Chain"
+                    : "Sign with ML-DSA-65 & Update On-Chain"}
+                </span>
               </>
             )}
           </button>

@@ -1,10 +1,18 @@
 import type {
+  CustomPaymentResponse,
   DemoScenarioName,
+  GovernanceActionKind,
+  GovernancePrepareResponse,
+  GovernanceSubmitResponse,
   PolicyUpdateRequest,
   PolicyUpdateResponse,
   RunScenarioResponse,
   SandboxAccountStateResponse,
   SandboxHealthResponse,
+  VaultAttachResponse,
+  VaultProvisionResponse,
+  VaultSelectResponse,
+  VaultsListResponse,
 } from "../types";
 
 function getApiBase(): string {
@@ -74,6 +82,121 @@ export async function fetchSandboxAccountState(
     "/api/account/state",
     { method: "GET" },
     timeoutMs,
+  );
+}
+
+export async function fetchVaults(
+  timeoutMs = 8_000,
+): Promise<VaultsListResponse> {
+  return fetchJsonWithTimeout<VaultsListResponse>(
+    "/api/vaults",
+    { method: "GET" },
+    timeoutMs,
+  );
+}
+
+export async function selectVault(
+  vaultId: string,
+): Promise<VaultSelectResponse> {
+  return fetchJsonWithTimeout<VaultSelectResponse>(
+    "/api/vaults/select",
+    {
+      method: "POST",
+      body: JSON.stringify({ vaultId }),
+    },
+    15_000,
+  );
+}
+
+/**
+ * Provisions a new Testnet OrbitGuard vault bound to a browser-generated ML-DSA-65 public key.
+ * Strictly transmits ONLY the 1,952-byte public key — never any secret key material.
+ */
+export async function provisionNonCustodialVault(params: {
+  guardianPublicKeyHex: string;
+  dailyLimitXlm: string;
+  maxPerTxXlm: string;
+  allowlist?: string[];
+  label?: string;
+}): Promise<VaultProvisionResponse> {
+  return fetchJsonWithTimeout<VaultProvisionResponse>(
+    "/api/vault/provision",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        guardianPublicKeyHex: params.guardianPublicKeyHex,
+        dailyLimitXlm: params.dailyLimitXlm,
+        maxPerTxXlm: params.maxPerTxXlm,
+        ...(params.allowlist ? { allowlist: params.allowlist } : {}),
+        ...(params.label ? { label: params.label } : {}),
+      }),
+    },
+    120_000,
+  );
+}
+
+export async function attachExternalVault(params: {
+  accountContractId: string;
+  guardianContractId?: string;
+  label?: string;
+}): Promise<VaultAttachResponse> {
+  return fetchJsonWithTimeout<VaultAttachResponse>(
+    "/api/vault/attach",
+    {
+      method: "POST",
+      body: JSON.stringify(params),
+    },
+    20_000,
+  );
+}
+
+export async function prepareGovernanceAction(params: {
+  action: GovernanceActionKind;
+  params?: Record<string, unknown>;
+  accountContractId?: string;
+  guardianContractId?: string;
+}): Promise<GovernancePrepareResponse> {
+  return fetchJsonWithTimeout<GovernancePrepareResponse>(
+    "/api/governance/prepare",
+    {
+      method: "POST",
+      body: JSON.stringify(params),
+    },
+    20_000,
+  );
+}
+
+export async function submitSignedGovernanceAction(params: {
+  action: GovernanceActionKind;
+  nonce: string;
+  expiresAt: string;
+  signatureHex: string;
+  params?: Record<string, unknown>;
+  accountContractId?: string;
+  guardianContractId?: string;
+}): Promise<GovernanceSubmitResponse> {
+  return fetchJsonWithTimeout<GovernanceSubmitResponse>(
+    "/api/governance/submit",
+    {
+      method: "POST",
+      body: JSON.stringify(params),
+    },
+    90_000,
+  );
+}
+
+export async function executeCustomPaymentProbe(params: {
+  amountXlm: string;
+  merchantAddress: string;
+  memo?: string;
+}): Promise<CustomPaymentResponse> {
+  return fetchJsonWithTimeout<CustomPaymentResponse>(
+    "/api/payment/custom",
+    {
+      method: "POST",
+      body: JSON.stringify(params),
+    },
+    90_000,
   );
 }
 

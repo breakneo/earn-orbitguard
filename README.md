@@ -8,25 +8,37 @@
 
 Autonomous AI agents increasingly pay for market data, metered LLM inference, and API compute over HTTP `402 Payment Required` (Machine Payments Protocol / x402). Giving an autonomous agent an unrestricted hot wallet creates severe operational risk: prompt injection, looping tool calls, or key exfiltration can drain funds in seconds, and long-lived recovery keys face future quantum threats.
 
-**OrbitGuard** solves this natively on **Stellar Protocol 30 ("Bell")** for AI agent developers, fintech treasury teams, and API merchants:
+**OrbitGuard** solves this natively on **Stellar Protocol 30 ("Bell")** across a 4-pillar architecture for AI agent developers, fintech treasury teams, and API merchants:
 
-- **Policy-Bounded Autonomous Spend (CAP-71)**: An AI agent holds only a fast 64-byte Ed25519 signing key bound inside `OrbitGuardAccount.__check_auth`. Every SAC / SEP-41 `transfer`, `approve`, or MPP payment is verified on-chain against a **24-hour rolling daily limit**, a **per-transaction cap** (`max_per_tx`, summed across batched operations), and a **merchant allowlist** (including Protocol 30 CAP-84 `MuxedAddress` support).
-- **Post-Quantum Emergency Control (CAP-87 ML-DSA-65)**: High-privilege governance—policy updates, instant emergency freeze, unfreeze, and compromised agent key rotation—is protected by `PqGuardian` using native Protocol 30 NIST FIPS 204 **ML-DSA-65** verification (`env.crypto().ml_dsa_65_verify`, domain context `orbitguard-pq-v1`) with network-bound, contract-bound, monotonic-nonce replay protection.
-- **Real HTTP 402 MPP Integration & Zero-Scroll Strategy Console (V2)**: Includes a TypeScript SDK (`@orbitguard/sdk`), a live Stellar HTTP 402 MPP sandbox (`@orbitguard/mpp-sandbox` with live ML-DSA-65 `POST /api/policy/update`), and a zero-scroll single-screen interactive Web Console (`apps/console`) with a pinned top live execution pipeline bar, one-click **Full 4-Act Guided Judge Tour**, live **On-Chain Policy Settings** (`<dialog>` modal), **Browser-Native ML-DSA-65 PQ Lab**, and copyable **SDK Integrate** modal.
+1. **Soroban Protocol 30 Smart Contracts (`contracts/`)**:
+   - **Policy-Bounded Autonomous Spend (CAP-71)**: An AI agent holds only a fast 64-byte Ed25519 signing key bound inside `OrbitGuardAccount.__check_auth`. Every SAC / SEP-41 `transfer`, `approve`, or MPP payment is verified on-chain against a **24-hour rolling daily limit**, a **per-transaction cap** (`max_per_tx`, summed across batched operations), and a **merchant allowlist** (including Protocol 30 CAP-84 `MuxedAddress` support).
+   - **Post-Quantum Emergency Control (CAP-87 ML-DSA-65)**: High-privilege governance—policy updates, instant emergency freeze, unfreeze, and compromised agent key rotation—is protected by `PqGuardian` using native Protocol 30 NIST FIPS 204 **ML-DSA-65** verification (`env.crypto().ml_dsa_65_verify`, domain context `orbitguard-pq-v1`) with network-bound, contract-bound, monotonic-nonce replay protection.
+2. **Protocol 30 TypeScript SDK & HTTP 402 MPP Sandbox (`packages/sdk`, `packages/mpp-sandbox`)**:
+   - `@orbitguard/sdk` handles CAP-71 `AddressV2` auth-entry signing, canonical ML-DSA-65 digest construction/signing (`@noble/post-quantum`), XDR `DiagnosticEvent` error decoding, and pure-TS contract deployment from verified Protocol 30 Wasm hashes.
+   - `@orbitguard/mpp-sandbox` provides real HTTP `402 Payment Required` endpoints (`/api/market-signal`, `/api/stream-inference`, `/api/untrusted-vendor`, `/api/mpp/custom-charge`), a live custom payment probe (`/api/payment/custom`), multi-vault management (`/api/vaults`, `/api/vault/provision`, `/api/vault/attach`), and a **non-custodial governance relayer** (`/api/governance/prepare` + `/api/governance/submit`) that never receives or stores browser-held ML-DSA-65 private keys.
+3. **Developer & Ops CLI (`packages/cli` — `@orbitguard/cli`)**:
+   - Scriptable CLI (`orbitguard status`, `init-vault`, `pay <url>`, `freeze`, `unfreeze`, `rotate-key`) with `--json` structured envelopes, local `0600`-permissioned vault configs (`*.orbitguard.json`), local ML-DSA-65 signing, and deterministic exit codes (`0` ok, `1` argument/runtime error, `2` on-chain policy rejection).
+4. **Full-Bleed Non-Custodial Strategy Console V3 (`apps/console`)**:
+   - Edge-to-edge zero-scroll single-screen mission control (`100dvh`) with a pinned top live execution pipeline bar, **Non-Custodial Browser ML-DSA-65 Vault Manager** (in-memory FIPS 204 keygen, multi-vault switcher, external contract attach, PBKDF2-SHA256 + AES-256-GCM encrypted key backups, safe non-secret `.env.orbitguard` export), **Inline Custom Payment Probe**, one-click **Full 4-Act Guided Judge Tour**, live **On-Chain Policy Settings** (signed locally in browser memory), **Browser-Native PQ Lab**, and copyable **SDK/CLI Integrate** modal.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Client["Zero-Scroll Strategy Console V2 (apps/console · :5173)"]
-        UI["Pinned Execution Bar · 4-Act Tour · 6 Scenarios"]
-        MOD["Native <dialog> Modals\nPolicy Settings · PQ Lab · Integrate"]
+    subgraph Client["Full-Bleed Non-Custodial Console V3 (apps/console · :5173)"]
+        UI["Pinned Execution Bar · Live Custom Probe\n4-Act Tour · 6 Scenarios"]
+        VAULT["Browser ML-DSA-65 Vault Keystore\nIn-Memory Keygen · Local Sign · AES-256-GCM Backup"]
+        MOD["Native <dialog> Modals\nVaults · Policy Settings · PQ Lab · Integrate"]
     end
 
-    subgraph Sandbox["MPP 402 Sandbox & Agent Runner (packages/mpp-sandbox · :3042)"]
-        API["MPP-Protected APIs\n/api/market-signal\n/api/stream-inference\n/api/untrusted-vendor"]
+    subgraph CLI["Developer & Ops CLI (packages/cli)"]
+        CMD["orbitguard status | init-vault | pay\nfreeze | rotate-key | unfreeze (--json)"]
+    end
+
+    subgraph Sandbox["MPP 402 Sandbox & Non-Custodial Relayer (packages/mpp-sandbox · :3042)"]
+        API["MPP-Protected APIs\n/api/market-signal · /api/stream-inference\n/api/untrusted-vendor · /api/mpp/custom-charge"]
         AG["Autonomous AI Agent\n(Ed25519 Signer + mppx 402 Client)"]
-        CTRL["Control & Governance API\n/api/health · /api/account/state\n/api/policy/update · /api/demo/run-scenario"]
+        CTRL["Vault & Relayer API\n/api/vaults · /api/vault/provision · /api/vault/attach\n/api/governance/prepare & /submit · /api/payment/custom"]
     end
 
     subgraph Stellar["Stellar Testnet · Protocol 30 'Bell'"]
@@ -36,22 +48,28 @@ flowchart LR
     end
 
     UI -->|"/api proxy"| CTRL
-    MOD -->|"ML-DSA-65 Policy Update"| CTRL
+    VAULT -->|"1,952 B PubKey & Local ML-DSA-65 Sig\n(Zero Secret Custody)"| CTRL
+    MOD --> CTRL
     CTRL --> AG
     AG <-->|"HTTP 402 WWW-Authenticate\nAuthorization: Payment\nPayment-Receipt"| API
+    CMD <-->|"HTTP 402 MPP Pay"| API
+    CMD -->|"Direct Soroban RPC\nStatus / Local ML-DSA-65 Gov"| ACCT
     API -->|"Submit CAP-71 AddressV2 Tx"| SAC
     SAC -->|"Invokes __check_auth"| ACCT
-    CTRL -->|"ML-DSA-65 Policy / Freeze / Rotate / Unfreeze"| ACCT
+    CTRL -->|"Relay Signed ML-DSA-65 Governance"| ACCT
     ACCT <-->|"CAP-71 Delegate / authorize_governance"| PQG
 ```
 
-## Strategy Console V2 Preview
+## Strategy Console V3 Preview
 
-### Zero-Scroll Single-Screen Workspace, Pinned Live Pipeline Bar & 4-Act Judge Tour
-![OrbitGuard V2 zero-scroll single-screen console showing pinned top execution pipeline bar, Run Full 4-Act Tour button, single-row KPI strip, 2x2 payment grid, ML-DSA-65 guardian controls, and live scrollable on-chain audit feed](docs/screenshots/console-desktop.png)
+### Full-Bleed Zero-Scroll Single-Screen Workspace, Non-Custodial Badge & Inline Custom Probe
+![OrbitGuard V3 full-bleed zero-scroll single-screen console showing Non-Custodial Key status, Vaults modal trigger, pinned top execution pipeline bar, inline Live Custom Payment Probe, 2x2 payment grid, Browser ML-DSA-65 guardian controls, and live on-chain audit feed](docs/screenshots/console-desktop.png)
 
-### Live On-Chain Policy Settings Modal (ML-DSA-65 `update_policy`)
-![OrbitGuard Policy Settings native dialog modal showing live on-chain daily limit, max per-tx cap, one-click Untrusted Vendor allowlist toggle, and ML-DSA-65 on-chain signing button](docs/screenshots/console-policy-modal.png)
+### Non-Custodial Browser ML-DSA-65 Vault Manager & AES-256-GCM Backups
+![OrbitGuard Non-Custodial Vault Manager modal showing in-browser ML-DSA-65 vault creation, multi-vault switching, external contract attach, PBKDF2-SHA256 + AES-256-GCM encrypted backup export/restore, and safe non-secret .env.orbitguard export](docs/screenshots/console-vault-modal.png)
+
+### Live On-Chain Policy Settings Modal (Local Browser ML-DSA-65 Signing)
+![OrbitGuard Policy Settings native dialog modal showing Non-Custodial Browser Signing Active banner, live on-chain daily limit, max per-tx cap, Untrusted Vendor allowlist toggle, and Sign Locally (ML-DSA-65) & Update On-Chain action](docs/screenshots/console-policy-modal.png)
 
 ### Browser-Native FIPS 204 ML-DSA-65 PQ Lab Modal (Works 100% Offline)
 ![OrbitGuard PQ Lab modal showing client-side FIPS 204 key generation (1,952 bytes), domain-separated signing (3,309 bytes, orbitguard-pq-v1), verification latency, and 1-bit tamper rejection](docs/screenshots/console-pq-widget.png)
@@ -127,7 +145,24 @@ pnpm demo:e2e
 ```
 Provisions fresh ephemeral Testnet instances, executes all 4 policy/governance scenarios + metered streaming + old-key revocation checks, and prints verifiable Stellar Expert URLs.
 
-### 5. Verify Soroban Smart Contracts (Rust)
+### 5. Use the `@orbitguard/cli` Command-Line Interface (Live Testnet)
+```sh
+# Query any deployed Protocol 30 OrbitGuardAccount live on Stellar Testnet
+pnpm orbitguard status --account CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC --json
+
+# Provision a fresh non-custodial Testnet vault (writes 0600 local vault.orbitguard.json, gitignored)
+pnpm orbitguard init-vault --daily 20 --per-tx 5 --out vault.orbitguard.json --json
+
+# Pay an HTTP 402 MPP endpoint via OrbitGuardAccount.__check_auth
+pnpm orbitguard pay http://127.0.0.1:3042/api/market-signal --config vault.orbitguard.json --amount 1.5 --json
+
+# Sign ML-DSA-65 (orbitguard-pq-v1) governance locally from CLI
+pnpm orbitguard freeze --config vault.orbitguard.json --json
+pnpm orbitguard rotate-key --config vault.orbitguard.json --json
+pnpm orbitguard unfreeze --config vault.orbitguard.json --json
+```
+
+### 6. Verify Soroban Smart Contracts (Rust)
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -137,18 +172,20 @@ stellar contract build
 
 ## Honest Scope & Known Boundaries
 
-- **Testnet Preview**: All deployed contracts, Wasm hashes, and live interactive flows target **Stellar Testnet (Protocol 30 "Bell")** and are not audited for Mainnet production funds.
+- **Protocol 30 Testnet Beta — Unaudited Smart Contracts**: All deployed contracts, Wasm hashes, CLI flows, and console interactions target **Stellar Testnet (Protocol 30 "Bell")** and are **unaudited beta software**. Do not deploy or fund with Mainnet production assets without a full third-party security audit.
+- **Non-Custodial Browser Key Scope**: When creating a non-custodial vault in the Console (`Vaults -> Create Non-Custodial`), the FIPS 204 ML-DSA-65 guardian seed is generated strictly in browser memory, only the 1,952-byte public key is sent to `/api/vault/provision`, and all governance digests (`update_policy`, `freeze`, `unfreeze`, `rotate_agent_key`) are signed locally in the browser before relaying via `/api/governance/submit`. Encrypted backups (`*.orbitguard.json`) use Web Crypto PBKDF2-SHA256 (120,000 iterations) + AES-256-GCM. The default quick-start sandbox vault uses ephemeral Friendbot-funded keys solely for zero-setup demo convenience; autonomous Ed25519 agent payment keys remain hot per design and are strictly bounded by on-chain spending caps and allowlists.
 - **Protocol 30 Signature Split**: As specified by Stellar Protocol 30, outer transaction source and fee-payer accounts remain Ed25519; post-quantum NIST FIPS 204 **ML-DSA-65** (`env.crypto().ml_dsa_65_verify`, context `orbitguard-pq-v1`) protects high-privilege smart-account governance (`update_policy`, `emergency_freeze`, `unfreeze`, `rotate_agent_key`, `set_delegate_agent`, `rotate_guardian_key`) and CAP-71 delegated recovery.
 - **Transparent `@stellar/mpp@0.7.1` Compatibility Adapter**: `@stellar/mpp@0.7.1`'s built-in `charge/server` and `charge/client` target `@stellar/stellar-sdk@^15.1.0` XDR APIs and reject Soroban custom contract account (`C...`) authorizers in `verify-auth.js`. OrbitGuard reuses the official `@stellar/mpp/charge` wire schema (`WWW-Authenticate: Payment` / `Authorization: Payment` / `Payment-Receipt`) and `mppx` runtime while implementing a Protocol 30 `@stellar/stellar-sdk@17.5.0` custom-account credential handler (`packages/mpp-sandbox/src/mpp-method.ts`) so every MPP 402 payment executes `OrbitGuardAccount.__check_auth` on-chain.
-- **Zero Secrets in Repository**: Ephemeral Testnet keys are generated in memory at runtime and funded via Friendbot (or read from gitignored local `.env`). The Browser ML-DSA-65 Inspector generates disposable client-side keys strictly for interactive FIPS 204 verification and never stores or transmits secrets.
+- **Zero Secrets in Repository**: `.env`, `.env.orbitguard`, and `*.orbitguard.json` are strictly gitignored. Ephemeral Testnet keys are generated in memory at runtime and funded via Friendbot (or read from gitignored local files).
 
 ## Repository Layout
 
 - `contracts/pq-guardian/` — Protocol 30 CAP-87 ML-DSA-65 Guardian contract (Rust)
 - `contracts/orbitguard-account/` — Protocol 30 CAP-71 Policy Smart Account contract (Rust)
-- `packages/sdk/` — `@orbitguard/sdk` TypeScript SDK (ML-DSA-65, CAP-71 auth, XDR diagnostics, deployment)
-- `packages/mpp-sandbox/` — `@orbitguard/mpp-sandbox` HTTP 402 MPP server & AI Agent E2E runner
-- `apps/console/` — `@orbitguard/console` Interactive Strategy Console (Vite + React + TypeScript)
+- `packages/sdk/` — `@orbitguard/sdk` TypeScript SDK (ML-DSA-65, CAP-71 auth, governance prepare/submit, XDR diagnostics, deployment)
+- `packages/mpp-sandbox/` — `@orbitguard/mpp-sandbox` HTTP 402 MPP server, non-custodial governance relayer, custom probe & AI Agent E2E runner
+- `packages/cli/` — `@orbitguard/cli` Developer & Ops CLI (`status`, `init-vault`, `pay`, `freeze`, `unfreeze`, `rotate-key`)
+- `apps/console/` — `@orbitguard/console` Full-Bleed Non-Custodial Strategy Console V3 (Vite + React + TypeScript)
 - `scripts/demo.mjs` — One-command `pnpm demo` launcher
 - `docs/deployments.testnet.json` — Verified Testnet contract IDs & transaction proofs
 - `docs/PROOF_OF_WORK.md` — Submission Proof of Work summary
