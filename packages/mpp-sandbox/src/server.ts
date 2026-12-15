@@ -5,7 +5,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Keypair } from "@stellar/stellar-sdk";
+import { StrKey, type Keypair } from "@stellar/stellar-sdk";
 import { Credential } from "mppx";
 import { Mppx as MppxServer, Store } from "mppx/server";
 import {
@@ -16,6 +16,7 @@ import {
   formatTxLinks,
   parseContractError,
   stroopsToXlm,
+  xlmToStroops,
 } from "@orbitguard/sdk";
 import {
   orbitguardStellarChargeServer,
@@ -25,7 +26,9 @@ import {
 } from "./mpp-method.js";
 import { SandboxStateTracker } from "./activity.js";
 import {
+  GuardianKeyUnavailableError,
   OrbitGuardAgentRunner,
+  PolicyValidationError,
   serializeSnapshot,
   type DemoScenarioName,
   type ScenarioExecutionResult,
@@ -166,6 +169,98 @@ function sendJson(
     }
   }
   res.end(JSON.stringify(body, null, 2));
+}
+
+function parseJsonStrict(raw: string): Record<string, unknown> {
+  if (!raw.trim()) return {};
+  const parsed: unknown = JSON.parse(raw);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new PolicyValidationError(
+      "INVALID_JSON",
+      "Request body must be a JSON object.",
+    );
+  }
+  return parsed as Record<string, unknown>;
+}
+
+const MAX_POLICY_MERCHANTS = 64;
+
+function validatePositiveXlmAmount(value: unknown, field: string): string {
+  let normalized: string;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new PolicyValidationError(
+        "INVALID_AMOUNT",
+        `${field} must be a positive decimal XLM amount.`,
+      );
+    }
+    normalized = value.toString();
+  } else if (typeof value === "string") {
+    normalized = value.trim();
+  } else {
+    throw new PolicyValidationError(
+      "INVALID_AMOUNT",
+      `${field} must be a decimal XLM string.`,
+    );
+  }
+
+  if (!/^\d+(\.\d{1,7})?$/.test(normalized)) {
+    throw new PolicyValidationError(
+      "INVALID_AMOUNT",
+      `${field} must be a non-negative decimal with up to 7 fractional digits.`,
+    );
+  }
+
+  const stroops = xlmToStroops(normalized);
+  if (stroops <= 0n) {
+    throw new PolicyValidationError(
+      "INVALID_AMOUNT",
+      `${field} must be greater than 0 XLM.`,
+    );
+  }
+  return stroopsToXlm(stroops);
+}
+
+function validateAllowlistInput(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw new PolicyValidationError(
+      "INVALID_ALLOWLIST",
+      "allowlist must be an array of Stellar G... or C... addresses.",
+    );
+  }
+
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new PolicyValidationError(
+        "INVALID_ADDRESS",
+        "Each allowlist entry must be a Stellar address string.",
+      );
+    }
+    const addr = item.trim();
+    const isValidStellar =
+      StrKey.isValidEd25519PublicKey(addr) || StrKey.isValidContract(addr);
+    if (!isValidStellar) {
+      throw new PolicyValidationError(
+        "INVALID_ADDRESS",
+        `Invalid Stellar address in allowlist: "${addr || "(empty)"}". Expected a valid G... or C... address.`,
+      );
+    }
+    if (!seen.has(addr)) {
+      seen.add(addr);
+      deduped.push(addr);
+    }
+  }
+
+  if (deduped.length > MAX_POLICY_MERCHANTS) {
+    throw new PolicyValidationError(
+      "TOO_MANY_MERCHANTS",
+      `Allowlist cannot exceed ${MAX_POLICY_MERCHANTS} merchants.`,
+    );
+  }
+
+  return deduped;
 }
 
 function sanitizeAmountXlm(input: unknown, fallback: string): string {
@@ -591,23 +686,194 @@ export async function startSandboxServer(
           mppxInstance: mppxUntrusted,
           amountXlm,
           description: "Untrusted Third-Party Vendor API (Not Allowlisted)",
-          onAuthorized: (settlement) => ({
-            ok: true,
-            endpoint: "/api/untrusted-vendor",
-            merchant: config.untrustedMerchant,
-            warning:
-              "This response should only appear if untrustedMerchant was explicitly added to allowlist.",
-            settlement: settlement
-              ? {
-                  txHash: settlement.txHash,
-                  ledger: settlement.ledger,
-                  amountStroops: settlement.amountStroops.toString(),
-                  links: formatTxLinks(settlement.txHash, stellarNet),
-                }
-              : null,
-          }),
+          onAuthorized: (settlement) => {
+            if (settlement) {
+              tracker.record({
+                kind: "MPP_PAYMENT_SETTLED",
+                category: "payment",
+                status: "settled",
+                endpoint: "/api/untrusted-vendor",
+                summary: `Settled ${stroopsToXlm(settlement.amountStroops)} XLM to allowlisted vendor (${config.untrustedMerchant.slice(0, 6)}...${config.untrustedMerchant.slice(-4)})`,
+                amountStroops: settlement.amountStroops.toString(),
+                amountXlm: stroopsToXlm(settlement.amountStroops),
+                recipient: settlement.recipient,
+                txHash: settlement.txHash,
+                ledger: settlement.ledger,
+              });
+            }
+            return {
+              ok: true,
+              endpoint: "/api/untrusted-vendor",
+              merchant: config.untrustedMerchant,
+              warning:
+                "Settled because this vendor address is currently present on the smart account allowlist.",
+              settlement: settlement
+                ? {
+                    txHash: settlement.txHash,
+                    ledger: settlement.ledger,
+                    amountStroops: settlement.amountStroops.toString(),
+                    amountXlm: stroopsToXlm(settlement.amountStroops),
+                    links: formatTxLinks(settlement.txHash, stellarNet),
+                  }
+                : null,
+            };
+          },
         });
         return;
+      }
+
+      // 5b) POST /api/policy/update (ML-DSA-65 On-Chain Spending Policy Update)
+      if (method === "POST" && pathname === "/api/policy/update") {
+        const rawBody = await readRawBody(req);
+        let body: Record<string, unknown>;
+        try {
+          body = parseJsonStrict(rawBody);
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : "Request body must be valid JSON.";
+          sendJson(res, 400, {
+            ok: false,
+            error: "INVALID_JSON",
+            detail: message,
+          });
+          return;
+        }
+
+        const hasDaily = body.dailyLimitXlm !== undefined;
+        const hasPerTx = body.maxPerTxXlm !== undefined;
+        const hasAllowlist = body.allowlist !== undefined;
+
+        if (!hasDaily && !hasPerTx && !hasAllowlist) {
+          sendJson(res, 400, {
+            ok: false,
+            error: "INVALID_POLICY_REQUEST",
+            detail:
+              "Provide at least one of dailyLimitXlm, maxPerTxXlm, or allowlist.",
+          });
+          return;
+        }
+
+        let dailyLimitXlm: string | undefined;
+        let maxPerTxXlm: string | undefined;
+        let allowlist: string[] | undefined;
+
+        try {
+          if (hasDaily) {
+            dailyLimitXlm = validatePositiveXlmAmount(
+              body.dailyLimitXlm,
+              "dailyLimitXlm",
+            );
+          }
+          if (hasPerTx) {
+            maxPerTxXlm = validatePositiveXlmAmount(
+              body.maxPerTxXlm,
+              "maxPerTxXlm",
+            );
+          }
+          if (dailyLimitXlm !== undefined && maxPerTxXlm !== undefined) {
+            if (xlmToStroops(maxPerTxXlm) > xlmToStroops(dailyLimitXlm)) {
+              throw new PolicyValidationError(
+                "INVALID_POLICY",
+                `maxPerTxXlm (${maxPerTxXlm} XLM) cannot exceed dailyLimitXlm (${dailyLimitXlm} XLM).`,
+              );
+            }
+          }
+          if (hasAllowlist) {
+            allowlist = validateAllowlistInput(body.allowlist);
+          }
+        } catch (err) {
+          if (err instanceof PolicyValidationError) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err.code,
+              detail: err.message,
+            });
+            return;
+          }
+          throw err;
+        }
+
+        if (!agentRunner) {
+          sendJson(res, 503, {
+            ok: false,
+            error: "DEMO_SIGNERS_NOT_CONFIGURED",
+            detail:
+              "Start the sandbox with demo signers (or ephemeral provisioning) to execute /api/policy/update.",
+          });
+          return;
+        }
+
+        try {
+          const result = await agentRunner.updatePolicy({
+            dailyLimitXlm,
+            maxPerTxXlm,
+            allowlist,
+          });
+
+          const merchants = {
+            allowlisted: config.allowlistedMerchant,
+            untrusted: config.untrustedMerchant,
+          };
+
+          if (result.status === "settled") {
+            tracker.record({
+              kind: "PQ_GOVERNANCE_CONFIRMED",
+              category: "governance",
+              status: "settled",
+              endpoint: "/api/policy/update",
+              scenario: "pq_update_policy",
+              summary: result.summary,
+              txHash: result.txHash,
+              ledger: result.ledger,
+            });
+
+            sendJson(res, 200, {
+              ok: true,
+              result,
+              accountState: result.afterState,
+              merchants,
+            });
+            return;
+          }
+
+          tracker.record({
+            kind: "POLICY_REJECTION",
+            category: "governance",
+            status: "rejected",
+            endpoint: "/api/policy/update",
+            scenario: "pq_update_policy",
+            summary: result.summary,
+            policyError: result.policyError,
+          });
+
+          sendJson(res, 403, {
+            ok: false,
+            error: result.policyError?.code ?? "POLICY_UPDATE_REJECTED",
+            detail: result.summary,
+            result,
+            accountState: result.afterState,
+            merchants,
+          });
+          return;
+        } catch (err) {
+          if (err instanceof PolicyValidationError) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err.code,
+              detail: err.message,
+            });
+            return;
+          }
+          if (err instanceof GuardianKeyUnavailableError) {
+            sendJson(res, 503, {
+              ok: false,
+              error: "GUARDIAN_KEY_NOT_CONFIGURED",
+              detail: err.message,
+            });
+            return;
+          }
+          throw err;
+        }
       }
 
       // 6) POST /api/demo/run-scenario (Orchestration Endpoint for M2 & M3 Web Console)
@@ -686,6 +952,7 @@ export async function startSandboxServer(
           "POST /api/market-signal",
           "POST /api/stream-inference",
           "POST /api/untrusted-vendor",
+          "POST /api/policy/update",
           "POST /api/demo/run-scenario",
         ],
       });
@@ -715,6 +982,7 @@ export async function startSandboxServer(
       feePayerKeypair: config.demoSigners.feePayerKeypair,
       guardianSecretKey: config.demoSigners.guardianSecretKey,
       tokenContractId: config.tokenContractId,
+      untrustedMerchant: config.untrustedMerchant,
     });
   }
 

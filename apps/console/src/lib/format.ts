@@ -40,6 +40,14 @@ export function formatUtcTime(iso: string): string {
   return date.toISOString().replace("T", " ").slice(0, 19) + " UTC";
 }
 
+export function formatShortUtcTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return date.toISOString().slice(11, 19) + " UTC";
+}
+
 export function stellarExpertAccountUrl(address: string): string {
   return `https://stellar.expert/explorer/testnet/account/${address}`;
 }

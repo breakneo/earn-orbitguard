@@ -145,6 +145,44 @@ export interface ScenarioExecutionResult {
   durationMs: number;
 }
 
+export interface PolicyUpdateExecutionResult {
+  category: "governance";
+  status: "settled" | "rejected";
+  passed: boolean;
+  summary: string;
+  txHash?: string;
+  ledger?: number;
+  links?: ExplorerLinks;
+  nonce?: string;
+  digestHex?: string;
+  dailyLimitXlm: string;
+  maxPerTxXlm: string;
+  allowlist: string[];
+  addedMerchants: string[];
+  removedMerchants: string[];
+  policyError?: DecodedOrbitGuardError;
+  beforeState?: SerializedAccountSnapshot;
+  afterState?: SerializedAccountSnapshot;
+  durationMs: number;
+}
+
+export class PolicyValidationError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "PolicyValidationError";
+    this.code = code;
+  }
+}
+
+export class GuardianKeyUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GuardianKeyUnavailableError";
+  }
+}
+
 export interface OrbitGuardAgentRunnerOptions {
   baseUrl: string;
   orbitGuardClient: OrbitGuardClient;
@@ -152,6 +190,7 @@ export interface OrbitGuardAgentRunnerOptions {
   feePayerKeypair: Keypair;
   guardianSecretKey?: Uint8Array;
   tokenContractId: string;
+  untrustedMerchant?: string;
 }
 
 /**
@@ -166,6 +205,7 @@ export class OrbitGuardAgentRunner {
   private readonly feePayerKeypair: Keypair;
   private readonly guardianSecretKey?: Uint8Array;
   private readonly tokenContractId: string;
+  private readonly untrustedMerchant?: string;
 
   constructor(options: OrbitGuardAgentRunnerOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
@@ -174,6 +214,7 @@ export class OrbitGuardAgentRunner {
     this.feePayerKeypair = options.feePayerKeypair;
     this.guardianSecretKey = options.guardianSecretKey;
     this.tokenContractId = options.tokenContractId;
+    this.untrustedMerchant = options.untrustedMerchant;
   }
 
   getAgentKeypair(): Keypair {
@@ -443,10 +484,30 @@ export class OrbitGuardAgentRunner {
 
       case "untrusted_merchant": {
         const amountXlm = params.amountXlm ?? "1";
+        const vendorIsAllowlisted =
+          this.untrustedMerchant !== undefined &&
+          beforeState.allowlist.includes(this.untrustedMerchant);
         const attempt = await this.payEndpoint({
           path: "/api/untrusted-vendor",
           body: { amountXlm },
         });
+
+        if (vendorIsAllowlisted && attempt.settled && attempt.txHash) {
+          return finish({
+            passed: true,
+            status: "SETTLED",
+            httpStatus: attempt.httpStatus,
+            txHash: attempt.txHash,
+            links: attempt.links,
+            summary: `Vendor is allowlisted via ML-DSA-65 policy; settled ${amountXlm} XLM on Stellar Testnet.`,
+            details: {
+              amountXlm,
+              vendorAllowlisted: true,
+              receipt: attempt.receipt,
+              payload: attempt.responseBody,
+            },
+          });
+        }
 
         const rejectedCorrectly =
           !attempt.settled &&
@@ -460,7 +521,7 @@ export class OrbitGuardAgentRunner {
           summary: rejectedCorrectly
             ? `On-chain allowlist blocked payment to non-allowlisted vendor (MERCHANT_NOT_ALLOWLISTED, Contract #6); zero funds moved.`
             : `Expected MERCHANT_NOT_ALLOWLISTED, got ${attempt.settled ? "SETTLED" : attempt.policyError?.code}.`,
-          details: { amountXlm },
+          details: { amountXlm, vendorAllowlisted: vendorIsAllowlisted },
         });
       }
 
@@ -656,6 +717,132 @@ export class OrbitGuardAgentRunner {
           },
         });
       }
+    }
+  }
+
+  /**
+   * Signs and submits a CAP-87 ML-DSA-65 (`orbitguard-pq-v1`) `update_policy`
+   * governance transaction to update daily limit, per-tx cap, and merchant allowlist on-chain.
+   */
+  async updatePolicy(params: {
+    dailyLimitXlm?: string;
+    maxPerTxXlm?: string;
+    allowlist?: string[];
+  }): Promise<PolicyUpdateExecutionResult> {
+    if (!this.guardianSecretKey) {
+      throw new GuardianKeyUnavailableError(
+        "Guardian ML-DSA-65 secret key is not loaded in this sandbox instance.",
+      );
+    }
+
+    const started = Date.now();
+    const beforeState = serializeSnapshot(
+      await this.client.getSnapshot(this.tokenContractId),
+    );
+
+    const dailyLimitStroops =
+      params.dailyLimitXlm !== undefined
+        ? xlmToStroops(params.dailyLimitXlm)
+        : BigInt(beforeState.policy.dailyLimitStroops);
+    const maxPerTxStroops =
+      params.maxPerTxXlm !== undefined
+        ? xlmToStroops(params.maxPerTxXlm)
+        : BigInt(beforeState.policy.maxPerTxStroops);
+
+    if (dailyLimitStroops <= 0n || maxPerTxStroops <= 0n) {
+      throw new PolicyValidationError(
+        "INVALID_POLICY",
+        "Daily limit and per-transaction cap must be positive XLM amounts.",
+      );
+    }
+    if (maxPerTxStroops > dailyLimitStroops) {
+      throw new PolicyValidationError(
+        "INVALID_POLICY",
+        `Per-transaction cap (${stroopsToXlm(maxPerTxStroops)} XLM) cannot exceed daily limit (${stroopsToXlm(dailyLimitStroops)} XLM).`,
+      );
+    }
+
+    const currentAllowlist = beforeState.allowlist;
+    const targetAllowlist =
+      params.allowlist !== undefined ? params.allowlist : currentAllowlist;
+    const currentSet = new Set(currentAllowlist);
+    const targetSet = new Set(targetAllowlist);
+
+    const addMerchants = targetAllowlist.filter(
+      (addr) => !currentSet.has(addr),
+    );
+    const removeMerchants = currentAllowlist.filter(
+      (addr) => !targetSet.has(addr),
+    );
+
+    try {
+      const govTx = await this.client.updatePolicy({
+        feePayerKeypair: this.feePayerKeypair,
+        guardianSecretKey: this.guardianSecretKey,
+        dailyLimit: dailyLimitStroops,
+        maxPerTx: maxPerTxStroops,
+        addMerchants,
+        removeMerchants,
+      });
+
+      const afterState = serializeSnapshot(
+        await this.client.getSnapshot(this.tokenContractId),
+      );
+
+      const merchantDiffParts: string[] = [];
+      if (addMerchants.length > 0) {
+        merchantDiffParts.push(`+${addMerchants.length} allowlisted`);
+      }
+      if (removeMerchants.length > 0) {
+        merchantDiffParts.push(`-${removeMerchants.length} removed`);
+      }
+      const merchantClause =
+        merchantDiffParts.length > 0
+          ? `, ${merchantDiffParts.join(" / ")}`
+          : `, ${afterState.allowlist.length} merchant${afterState.allowlist.length === 1 ? "" : "s"}`;
+
+      return {
+        category: "governance",
+        status: "settled",
+        passed: true,
+        summary: `ML-DSA-65 Guardian updated policy on-chain (nonce ${govTx.nonce}): ${afterState.policy.dailyLimitXlm} XLM daily, ${afterState.policy.maxPerTxXlm} XLM per-tx${merchantClause}.`,
+        txHash: govTx.txHash,
+        ledger: govTx.ledger,
+        links: govTx.links,
+        nonce: govTx.nonce.toString(),
+        digestHex: govTx.digestHex,
+        dailyLimitXlm: afterState.policy.dailyLimitXlm,
+        maxPerTxXlm: afterState.policy.maxPerTxXlm,
+        allowlist: afterState.allowlist,
+        addedMerchants: addMerchants,
+        removedMerchants: removeMerchants,
+        beforeState,
+        afterState,
+        durationMs: Date.now() - started,
+      };
+    } catch (error) {
+      const decoded =
+        error instanceof OrbitGuardPolicyError
+          ? parseContractError(error)
+          : parseContractError(error, { scope: "guardian" });
+      const afterState = serializeSnapshot(
+        await this.client.getSnapshot(this.tokenContractId),
+      );
+      return {
+        category: "governance",
+        status: "rejected",
+        passed: false,
+        summary: `ML-DSA-65 policy update rejected on-chain (${decoded.code}): ${decoded.reason}`,
+        dailyLimitXlm: stroopsToXlm(dailyLimitStroops),
+        maxPerTxXlm: stroopsToXlm(maxPerTxStroops),
+        allowlist: targetAllowlist,
+        addedMerchants: addMerchants,
+        removedMerchants: removeMerchants,
+        policyError: decoded,
+        beforeState,
+        afterState,
+        durationMs: Date.now() - started,
+      };
     }
   }
 }
