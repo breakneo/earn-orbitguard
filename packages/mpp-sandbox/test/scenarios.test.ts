@@ -42,8 +42,9 @@ function createStatefulMockOrbitGuard(params: {
   let activeAgentPubHex = bytesToHex(
     Uint8Array.from(params.initialAgentKp.rawPublicKey()),
   );
-  const dailyLimit = 200_000_000n; // 20 XLM
-  const maxPerTx = 50_000_000n; // 5 XLM
+  let dailyLimit = 200_000_000n; // 20 XLM
+  let maxPerTx = 50_000_000n; // 5 XLM
+  const allowlistSet = new Set<string>([params.allowlistedMerchant]);
   let windowSpent = 0n;
   let txCount = 0n;
   let balance = 500_000_000n;
@@ -66,7 +67,7 @@ function createStatefulMockOrbitGuard(params: {
         parseContractError("HostError: Error(Contract, #1)"),
       );
     }
-    if (recipient !== params.allowlistedMerchant) {
+    if (!allowlistSet.has(recipient)) {
       throw new OrbitGuardPolicyError(
         parseContractError("HostError: Error(Contract, #6)"),
       );
@@ -106,18 +107,18 @@ function createStatefulMockOrbitGuard(params: {
           dailyLimit,
           maxPerTx,
           windowSeconds: 86_400n,
-          merchantCount: 1,
+          merchantCount: allowlistSet.size,
         },
         spendState: {
           windowStart: 1_700_000_000n,
           windowSpent,
-          remainingDaily: dailyLimit - windowSpent,
+          remainingDaily: dailyLimit > windowSpent ? dailyLimit - windowSpent : 0n,
           totalSpent: windowSpent,
           txCount,
           lastSpendTs: 1_700_000_100n,
           windowResetsAt: 1_700_086_400n,
         },
-        allowlist: [params.allowlistedMerchant],
+        allowlist: [...allowlistSet],
         guardianNonce,
         tokenBalanceStroops: balance,
         ledgerSequence: 6_300_000 + seq,
@@ -201,6 +202,40 @@ function createStatefulMockOrbitGuard(params: {
         nonce,
         expiresAt: 1_700_000_520n,
         digestHex: "33".repeat(32),
+      };
+    },
+
+    async updatePolicy(opts: {
+      dailyLimit: bigint;
+      maxPerTx: bigint;
+      addMerchants?: readonly string[];
+      removeMerchants?: readonly string[];
+    }) {
+      if (opts.dailyLimit < 0n || opts.maxPerTx < 0n || opts.maxPerTx > opts.dailyLimit) {
+        throw new OrbitGuardPolicyError(
+          parseContractError("HostError: Error(Contract, #2)"),
+        );
+      }
+      const nonce = guardianNonce;
+      guardianNonce += 1n;
+      dailyLimit = opts.dailyLimit;
+      maxPerTx = opts.maxPerTx;
+      for (const m of opts.addMerchants ?? []) {
+        allowlistSet.add(m);
+      }
+      for (const m of opts.removeMerchants ?? []) {
+        allowlistSet.delete(m);
+      }
+      seq += 1;
+      const txHash = `${seq}`.padStart(64, "a");
+      return {
+        txHash,
+        ledger: 6_300_000 + seq,
+        createdAt: 1_700_000_230,
+        links: formatTxLinks(txHash, "testnet"),
+        nonce,
+        expiresAt: 1_700_000_530n,
+        digestHex: "44".repeat(32),
       };
     },
   } as unknown as OrbitGuardClient;
@@ -374,5 +409,167 @@ describe("OrbitGuard Sandbox 4-Scenario Orchestration API (/api/demo/run-scenari
     expect(stateJson.revokedAgentKeys.length).toBeGreaterThanOrEqual(2);
     expect(stateJson.recentActivity.length).toBeGreaterThanOrEqual(7);
     expect(stateJson.streamSessions.length).toBe(1);
+  });
+
+  it("validates and executes ML-DSA-65 on-chain policy updates via POST /api/policy/update", async () => {
+    const allowlistedMerchant = Keypair.random().publicKey();
+    const untrustedMerchant = Keypair.random().publicKey();
+    const agentKp = Keypair.random();
+    const feePayerKp = Keypair.random();
+    const guardianKp = generateGuardianKeypair(new Uint8Array(32).fill(11));
+
+    const mock = createStatefulMockOrbitGuard({
+      accountContractId: TESTNET_DEPLOYMENTS.orbitGuardAccountContractId,
+      guardianContractId: TESTNET_DEPLOYMENTS.pqGuardianContractId,
+      allowlistedMerchant,
+      initialAgentKp: agentKp,
+    });
+
+    running = await startSandboxServer({
+      host: "127.0.0.1",
+      port: 0,
+      mppSecretKey: "policy-test-secret-0123456789abcdef",
+      tokenContractId: NATIVE_XLM_SAC_TESTNET,
+      allowlistedMerchant,
+      untrustedMerchant,
+      orbitGuardClient: mock.client,
+      settlementAdapter: mock.settlementAdapter,
+      demoSigners: {
+        agentKeypair: agentKp,
+        feePayerKeypair: feePayerKp,
+        guardianSecretKey: guardianKp.secretKey,
+      },
+    });
+
+    // 1) Invalid inputs return 400 cleanly
+    const badJsonRes = await fetch(`${running.url}/api/policy/update`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{bad-json",
+    });
+    expect(badJsonRes.status).toBe(400);
+
+    const emptyRes = await fetch(`${running.url}/api/policy/update`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(emptyRes.status).toBe(400);
+
+    const badAmountRes = await fetch(`${running.url}/api/policy/update`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ dailyLimitXlm: "-5" }),
+    });
+    expect(badAmountRes.status).toBe(400);
+
+    const capGtDailyRes = await fetch(`${running.url}/api/policy/update`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ dailyLimitXlm: "10", maxPerTxXlm: "15" }),
+    });
+    expect(capGtDailyRes.status).toBe(400);
+
+    const badAddrRes = await fetch(`${running.url}/api/policy/update`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ allowlist: ["NOT_A_STELLAR_ADDRESS"] }),
+    });
+    expect(badAddrRes.status).toBe(400);
+
+    // 2) Valid ML-DSA-65 policy update raising limits & allowlisting untrustedMerchant
+    const updateRes = await fetch(`${running.url}/api/policy/update`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        dailyLimitXlm: "35",
+        maxPerTxXlm: "9",
+        allowlist: [allowlistedMerchant, untrustedMerchant],
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+    const updateJson = (await updateRes.json()) as {
+      ok: boolean;
+      result: {
+        category: string;
+        status: string;
+        txHash: string;
+        links: { stellarExpert: string };
+        addedMerchants: string[];
+        removedMerchants: string[];
+      };
+      accountState: {
+        policy: { dailyLimitXlm: string; maxPerTxXlm: string; merchantCount: number };
+        allowlist: string[];
+        guardianNonce: string;
+      };
+      merchants: { allowlisted: string; untrusted: string };
+    };
+    expect(updateJson.ok).toBe(true);
+    expect(updateJson.result.category).toBe("governance");
+    expect(updateJson.result.status).toBe("settled");
+    expect(updateJson.result.txHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(updateJson.result.links.stellarExpert).toContain("stellar.expert");
+    expect(updateJson.result.addedMerchants).toEqual([untrustedMerchant]);
+    expect(updateJson.result.removedMerchants).toEqual([]);
+    expect(updateJson.accountState.policy.dailyLimitXlm).toBe("35");
+    expect(updateJson.accountState.policy.maxPerTxXlm).toBe("9");
+    expect(updateJson.accountState.allowlist).toContain(untrustedMerchant);
+    expect(updateJson.accountState.guardianNonce).toBe("1");
+    expect(updateJson.merchants.untrusted).toBe(untrustedMerchant);
+
+    // 3) Now untrusted_merchant flips from BLOCKED to SETTLED!
+    const settledVendorRes = await fetch(`${running.url}/api/demo/run-scenario`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scenario: "untrusted_merchant", amountXlm: "1" }),
+    });
+    expect(settledVendorRes.status).toBe(200);
+    const settledVendorJson = (await settledVendorRes.json()) as {
+      ok: boolean;
+      result: ScenarioExecutionResult;
+    };
+    expect(settledVendorJson.ok).toBe(true);
+    expect(settledVendorJson.result.status).toBe("SETTLED");
+    expect(settledVendorJson.result.txHash).toMatch(/^[0-9a-f]{64}$/);
+
+    // 4) Removing untrustedMerchant via POST /api/policy/update restores BLOCKED #6
+    const revokeRes = await fetch(`${running.url}/api/policy/update`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ allowlist: [allowlistedMerchant] }),
+    });
+    expect(revokeRes.status).toBe(200);
+
+    const blockedAgainRes = await fetch(`${running.url}/api/demo/run-scenario`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scenario: "untrusted_merchant", amountXlm: "1" }),
+    });
+    const blockedAgainJson = (await blockedAgainRes.json()) as {
+      ok: boolean;
+      result: ScenarioExecutionResult;
+    };
+    expect(blockedAgainJson.ok).toBe(true);
+    expect(blockedAgainJson.result.status).toBe("BLOCKED_ON_CHAIN");
+    expect(blockedAgainJson.result.policyError?.code).toBe("MERCHANT_NOT_ALLOWLISTED");
+
+    // 5) Activity log recorded governance policy updates with category & status
+    const stateRes = await fetch(`${running.url}/api/account/state`);
+    const stateJson = (await stateRes.json()) as {
+      recentActivity: Array<{
+        category?: string;
+        status?: string;
+        scenario?: string;
+        txHash?: string;
+      }>;
+    };
+    const policyGovEntries = stateJson.recentActivity.filter(
+      (entry) => entry.scenario === "pq_update_policy",
+    );
+    expect(policyGovEntries.length).toBe(2);
+    expect(policyGovEntries[0]?.category).toBe("governance");
+    expect(policyGovEntries[0]?.status).toBe("settled");
+    expect(policyGovEntries[0]?.txHash).toMatch(/^[0-9a-f]{64}$/);
   });
 });

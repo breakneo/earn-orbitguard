@@ -1,5 +1,7 @@
 import type {
   DemoScenarioName,
+  PolicyUpdateRequest,
+  PolicyUpdateResponse,
   RunScenarioResponse,
   SandboxAccountStateResponse,
   SandboxHealthResponse,
@@ -88,5 +90,18 @@ export async function executeSandboxScenario(params: {
       body: JSON.stringify(params),
     },
     90_000,
+  );
+}
+
+export async function updateSandboxPolicy(
+  params: PolicyUpdateRequest,
+): Promise<PolicyUpdateResponse> {
+  return fetchJsonWithTimeout<PolicyUpdateResponse>(
+    "/api/policy/update",
+    {
+      method: "POST",
+      body: JSON.stringify(params),
+    },
+    60_000,
   );
 }

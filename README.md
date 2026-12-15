@@ -12,21 +12,21 @@ Autonomous AI agents increasingly pay for market data, metered LLM inference, an
 
 - **Policy-Bounded Autonomous Spend (CAP-71)**: An AI agent holds only a fast 64-byte Ed25519 signing key bound inside `OrbitGuardAccount.__check_auth`. Every SAC / SEP-41 `transfer`, `approve`, or MPP payment is verified on-chain against a **24-hour rolling daily limit**, a **per-transaction cap** (`max_per_tx`, summed across batched operations), and a **merchant allowlist** (including Protocol 30 CAP-84 `MuxedAddress` support).
 - **Post-Quantum Emergency Control (CAP-87 ML-DSA-65)**: High-privilege governance—policy updates, instant emergency freeze, unfreeze, and compromised agent key rotation—is protected by `PqGuardian` using native Protocol 30 NIST FIPS 204 **ML-DSA-65** verification (`env.crypto().ml_dsa_65_verify`, domain context `orbitguard-pq-v1`) with network-bound, contract-bound, monotonic-nonce replay protection.
-- **Real HTTP 402 MPP Integration & Mission-Control Console**: Includes a TypeScript SDK (`@orbitguard/sdk`), a live Stellar HTTP 402 MPP sandbox (`@orbitguard/mpp-sandbox`), and an interactive Web Console (`apps/console`) with one-click Testnet scenarios, clickable Stellar Expert proof links, and a zero-backend browser-native ML-DSA-65 inspector.
+- **Real HTTP 402 MPP Integration & Zero-Scroll Strategy Console (V2)**: Includes a TypeScript SDK (`@orbitguard/sdk`), a live Stellar HTTP 402 MPP sandbox (`@orbitguard/mpp-sandbox` with live ML-DSA-65 `POST /api/policy/update`), and a zero-scroll single-screen interactive Web Console (`apps/console`) with a pinned top live execution pipeline bar, one-click **Full 4-Act Guided Judge Tour**, live **On-Chain Policy Settings** (`<dialog>` modal), **Browser-Native ML-DSA-65 PQ Lab**, and copyable **SDK Integrate** modal.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Client["Interactive Strategy Console (apps/console · :5173)"]
-        UI["Budget Telemetry & 6-Scenario Runner"]
-        PQW["Browser ML-DSA-65 Inspector (@noble/post-quantum)"]
+    subgraph Client["Zero-Scroll Strategy Console V2 (apps/console · :5173)"]
+        UI["Pinned Execution Bar · 4-Act Tour · 6 Scenarios"]
+        MOD["Native <dialog> Modals\nPolicy Settings · PQ Lab · Integrate"]
     end
 
     subgraph Sandbox["MPP 402 Sandbox & Agent Runner (packages/mpp-sandbox · :3042)"]
         API["MPP-Protected APIs\n/api/market-signal\n/api/stream-inference\n/api/untrusted-vendor"]
         AG["Autonomous AI Agent\n(Ed25519 Signer + mppx 402 Client)"]
-        CTRL["Control API\n/api/health · /api/account/state\n/api/demo/run-scenario"]
+        CTRL["Control & Governance API\n/api/health · /api/account/state\n/api/policy/update · /api/demo/run-scenario"]
     end
 
     subgraph Stellar["Stellar Testnet · Protocol 30 'Bell'"]
@@ -36,21 +36,25 @@ flowchart LR
     end
 
     UI -->|"/api proxy"| CTRL
+    MOD -->|"ML-DSA-65 Policy Update"| CTRL
     CTRL --> AG
     AG <-->|"HTTP 402 WWW-Authenticate\nAuthorization: Payment\nPayment-Receipt"| API
     API -->|"Submit CAP-71 AddressV2 Tx"| SAC
     SAC -->|"Invokes __check_auth"| ACCT
-    CTRL -->|"ML-DSA-65 Freeze / Rotate / Unfreeze"| ACCT
+    CTRL -->|"ML-DSA-65 Policy / Freeze / Rotate / Unfreeze"| ACCT
     ACCT <-->|"CAP-71 Delegate / authorize_governance"| PQG
 ```
 
-## Strategy Console Preview
+## Strategy Console V2 Preview
 
-### Mission Control, Live Testnet Budget Telemetry & Scenario Runner
-![OrbitGuard Interactive Strategy Console desktop view showing live Stellar Testnet budget telemetry, signer governance state, merchant allowlist, and interactive scenario runner](docs/screenshots/console-desktop.png)
+### Zero-Scroll Single-Screen Workspace, Pinned Live Pipeline Bar & 4-Act Judge Tour
+![OrbitGuard V2 zero-scroll single-screen console showing pinned top execution pipeline bar, Run Full 4-Act Tour button, single-row KPI strip, 2x2 payment grid, ML-DSA-65 guardian controls, and live scrollable on-chain audit feed](docs/screenshots/console-desktop.png)
 
-### Browser-Native FIPS 204 ML-DSA-65 Inspector (Works 100% Offline)
-![OrbitGuard Browser-Native ML-DSA-65 Inspector showing client-side FIPS 204 key generation (1,952 bytes), domain-separated signing (3,309 bytes, orbitguard-pq-v1), verification latency, and 1-bit tamper rejection](docs/screenshots/console-pq-widget.png)
+### Live On-Chain Policy Settings Modal (ML-DSA-65 `update_policy`)
+![OrbitGuard Policy Settings native dialog modal showing live on-chain daily limit, max per-tx cap, one-click Untrusted Vendor allowlist toggle, and ML-DSA-65 on-chain signing button](docs/screenshots/console-policy-modal.png)
+
+### Browser-Native FIPS 204 ML-DSA-65 PQ Lab Modal (Works 100% Offline)
+![OrbitGuard PQ Lab modal showing client-side FIPS 204 key generation (1,952 bytes), domain-separated signing (3,309 bytes, orbitguard-pq-v1), verification latency, and 1-bit tamper rejection](docs/screenshots/console-pq-widget.png)
 
 ## Verified Stellar Testnet Contracts & Transactions (Protocol 30)
 
@@ -107,7 +111,7 @@ No manual keys, trustlines, or `.env` configuration required. `pnpm demo` starts
 pnpm demo
 ```
 
-Open **`http://127.0.0.1:5173`** in your browser. Wait ~15–25 seconds for Friendbot & Testnet contract provisioning; the status indicator automatically flips from `STATIC SNAPSHOT` to `LIVE TESTNET` and unlocks all 6 interactive scenarios. Press `Ctrl+C` to stop both processes cleanly.
+Open **`http://127.0.0.1:5173`** in your browser. Wait ~15–25 seconds for Friendbot & Testnet contract provisioning; the status indicator automatically flips from `SNAPSHOT` to `LIVE TESTNET` and unlocks the one-click **Run Full 4-Act Tour**, live **Policy Settings** (`POST /api/policy/update` signed with ML-DSA-65), and all 6 interactive scenarios. Press `Ctrl+C` to stop both processes cleanly.
 
 *(Optional: copy [`.env.example`](./.env.example) to `.env` to point at persistent Testnet keys/contracts. Never commit `.env`.)*
 

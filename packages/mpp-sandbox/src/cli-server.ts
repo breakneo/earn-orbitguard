@@ -55,6 +55,7 @@ async function main(): Promise<void> {
   console.log(`  POST ${running.url}/api/market-signal`);
   console.log(`  POST ${running.url}/api/stream-inference`);
   console.log(`  POST ${running.url}/api/untrusted-vendor`);
+  console.log(`  POST ${running.url}/api/policy/update`);
   console.log(`  POST ${running.url}/api/demo/run-scenario`);
 
   const shutdown = async () => {

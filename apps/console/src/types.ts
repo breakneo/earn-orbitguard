@@ -69,6 +69,8 @@ export interface ActivityEntry {
   id: string;
   timestamp: string;
   kind: ActivityKind;
+  category?: "payment" | "policy" | "governance";
+  status?: "settled" | "rejected";
   endpoint?: string;
   scenario?: string;
   summary: string;
@@ -168,6 +170,45 @@ export interface RunScenarioResponse {
   result: ScenarioExecutionResult;
 }
 
+export interface PolicyUpdateRequest {
+  dailyLimitXlm?: string;
+  maxPerTxXlm?: string;
+  allowlist?: string[];
+}
+
+export interface PolicyUpdateExecutionResult {
+  category: "governance";
+  status: "settled" | "rejected";
+  passed: boolean;
+  summary: string;
+  txHash?: string;
+  ledger?: number;
+  links?: ExplorerLinks;
+  nonce?: string;
+  digestHex?: string;
+  dailyLimitXlm: string;
+  maxPerTxXlm: string;
+  allowlist: string[];
+  addedMerchants: string[];
+  removedMerchants: string[];
+  policyError?: DecodedOrbitGuardError;
+  beforeState?: SerializedAccountSnapshot;
+  afterState?: SerializedAccountSnapshot;
+  durationMs: number;
+}
+
+export interface PolicyUpdateResponse {
+  ok: boolean;
+  error?: string;
+  detail?: string;
+  result: PolicyUpdateExecutionResult;
+  accountState: SerializedAccountSnapshot;
+  merchants: {
+    allowlisted: string;
+    untrusted: string;
+  };
+}
+
 export type AuditStatus = "SETTLED" | "BLOCKED_ON_CHAIN" | "PQ_GOVERNANCE";
 
 export interface AuditTimelineItem {
@@ -186,3 +227,29 @@ export interface AuditTimelineItem {
 }
 
 export type ConnectionMode = "connecting" | "live" | "static";
+
+export type ConsoleModalKind = "policy" | "pq" | "integrate" | null;
+
+export interface ExecutionVerdict {
+  mode: "payment" | "governance";
+  tone: "ok" | "warn" | "pq" | "danger";
+  badge: string;
+  headline: string;
+  errorTag?: string;
+  durationMs?: number;
+  txHash?: string;
+  stellarExpertUrl?: string;
+  secondaryTx?: {
+    label: string;
+    txHash: string;
+    stellarExpertUrl: string;
+  };
+}
+
+export interface TourProgressState {
+  active: boolean;
+  stepIndex: number;
+  totalSteps: number;
+  stepLabel: string;
+  cancelling: boolean;
+}

@@ -274,3 +274,139 @@ export function SignalIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function SlidersIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={15}
+      height={15}
+      {...props}
+    >
+      <path
+        d="M3.5 6H16.5M3.5 14H16.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <circle cx="7.5" cy="6" r="2.1" fill="#0d131f" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="12.8" cy="14" r="2.1" fill="#0d131f" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+export function CodeIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={15}
+      height={15}
+      {...props}
+    >
+      <path
+        d="M7 6.5L3.5 10L7 13.5M13 6.5L16.5 10L13 13.5M11.2 4.8L8.8 15.2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function PlayIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={14}
+      height={14}
+      {...props}
+    >
+      <path
+        d="M6 4.5L15.5 10L6 15.5V4.5Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+export function StopIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={14}
+      height={14}
+      {...props}
+    >
+      <rect x="5" y="5" width="10" height="10" rx="1.6" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function CloseIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={16}
+      height={16}
+      {...props}
+    >
+      <path
+        d="M5.5 5.5L14.5 14.5M14.5 5.5L5.5 14.5"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function PlusIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={14}
+      height={14}
+      {...props}
+    >
+      <path
+        d="M10 4.5V15.5M4.5 10H15.5"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function BoltIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      width={16}
+      height={16}
+      {...props}
+    >
+      <path
+        d="M11 2.8L4.8 11H10L9 17.2L15.2 9H10L11 2.8Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

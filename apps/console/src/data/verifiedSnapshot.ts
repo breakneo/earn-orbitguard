@@ -264,14 +264,15 @@ export function activityToTimelineItems(
           : "SETTLED";
 
     const titleMap: Record<string, string> = {
-      allowed_payment: "Allowed MPP Charge",
-      stream_inference: "Metered Stream Inference",
-      over_budget: "Over-Cap Attack",
-      untrusted_merchant: "Untrusted Merchant Attack",
-      pq_freeze_and_block: "PQ Emergency Freeze (ML-DSA-65)",
-      pq_unfreeze: "PQ Unfreeze Account (ML-DSA-65)",
-      pq_rotate_agent: "PQ Rotate Agent Key (ML-DSA-65)",
-      pq_rotate_and_unfreeze: "PQ Rotate Key & Unfreeze (ML-DSA-65)",
+      allowed_payment: "Allowed Charge",
+      stream_inference: "Stream Inference",
+      over_budget: "Over-Cap Probe",
+      untrusted_merchant: "Untrusted Vendor",
+      pq_freeze_and_block: "ML-DSA-65 Emergency Freeze",
+      pq_unfreeze: "ML-DSA-65 Unfreeze",
+      pq_rotate_agent: "ML-DSA-65 Rotate Agent Key",
+      pq_rotate_and_unfreeze: "ML-DSA-65 Rotate & Unfreeze",
+      pq_update_policy: "ML-DSA-65 Policy Update",
     };
 
     const title =

@@ -12,10 +12,15 @@ export type ActivityKind =
   | "POLICY_REJECTION"
   | "PQ_GOVERNANCE_CONFIRMED";
 
+export type ActivityCategory = "payment" | "policy" | "governance";
+export type ActivityStatus = "settled" | "rejected";
+
 export interface ActivityEntry {
   id: string;
   timestamp: string;
   kind: ActivityKind;
+  category?: ActivityCategory;
+  status?: ActivityStatus;
   endpoint?: string;
   scenario?: string;
   summary: string;
