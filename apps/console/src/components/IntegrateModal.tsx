@@ -15,6 +15,7 @@ interface IntegrateModalProps {
   open: boolean;
   onClose: () => void;
   account: SerializedAccountSnapshot;
+  allowlistedMerchant: string;
   onAnnounce: (message: string) => void;
 }
 
@@ -24,6 +25,7 @@ export function IntegrateModal({
   open,
   onClose,
   account,
+  allowlistedMerchant,
   onAnnounce,
 }: IntegrateModalProps) {
   const cliTabId = useId();
@@ -34,23 +36,28 @@ export function IntegrateModal({
   const cliSnippet = `# 1. Inspect live on-chain policy, balance & freeze state (zero sandbox needed)
 #    Account:  ${account.accountContractId}
 #    Guardian: ${account.guardianContractId}
-pnpm orbitguard status \\
+pnpm -s orbitguard status \\
   --account ${account.accountContractId} \\
   --json
 
 # 2. Initialize a local non-custodial ML-DSA-65 + Ed25519 Testnet vault (0600 file)
-pnpm orbitguard init-vault --daily 20 --per-tx 5 --out vault.orbitguard.json
+#    Allowlists the active sandbox merchant so Step 3 settles on the first try
+pnpm -s orbitguard init-vault \\
+  --daily 20 --per-tx 5 \\
+  --merchant ${allowlistedMerchant} \\
+  --out vault.orbitguard.json --json
 
 # 3. Execute an HTTP 402 MPP agent payment bounded by OrbitGuardAccount.__check_auth
-pnpm orbitguard pay http://127.0.0.1:3042/api/market-signal \\
+#    Exit code 0 = settled, exit code 2 = deterministic on-chain policy rejection
+pnpm -s orbitguard pay http://127.0.0.1:3042/api/market-signal \\
   --config vault.orbitguard.json \\
   --amount 1.5 \\
   --json
 
 # 4. Local CAP-87 ML-DSA-65 (orbitguard-pq-v1) emergency freeze, rotate & recovery
-pnpm orbitguard freeze     --config vault.orbitguard.json --json
-pnpm orbitguard rotate-key --config vault.orbitguard.json --json
-pnpm orbitguard unfreeze   --config vault.orbitguard.json --json`;
+pnpm -s orbitguard freeze     --config vault.orbitguard.json --json
+pnpm -s orbitguard rotate-key --config vault.orbitguard.json --json
+pnpm -s orbitguard unfreeze   --config vault.orbitguard.json --json`;
 
   const sdkSnippet = `import { Keypair } from "@stellar/stellar-sdk";
 import { Mppx } from "mppx/client";

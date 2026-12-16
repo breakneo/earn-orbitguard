@@ -10,9 +10,15 @@ import {
   KeyIcon,
   PlayIcon,
   ShieldAlertIcon,
+  ShieldCheckIcon,
   StopIcon,
   XCircleIcon,
 } from "./Icons";
+
+export interface ExecutionStatusNotice {
+  badge: string;
+  text: string;
+}
 
 interface ExecutionStatusBarProps {
   connectionMode: ConnectionMode;
@@ -21,6 +27,7 @@ interface ExecutionStatusBarProps {
   busyMode: "payment" | "governance";
   verdict: ExecutionVerdict | null;
   lastError: string | null;
+  statusNotice?: ExecutionStatusNotice | null;
   tour: TourProgressState;
   onStartTour: () => void;
   onCancelTour: () => void;
@@ -33,6 +40,7 @@ export function ExecutionStatusBar({
   busyMode,
   verdict,
   lastError,
+  statusNotice = null,
   tour,
   onStartTour,
   onCancelTour,
@@ -58,15 +66,17 @@ export function ExecutionStatusBar({
       : "3. Settled / Blocked"
     : lastError
       ? "3. Request Failed"
-      : verdict
-        ? verdict.tone === "ok"
-          ? "3. Settled"
-          : verdict.tone === "pq"
-            ? "3. Confirmed"
-            : verdict.tone === "warn"
-              ? "3. Blocked"
-              : "3. Rejected"
-        : "3. Settled / Blocked";
+      : statusNotice
+        ? `3. ${statusNotice.badge}`
+        : verdict
+          ? verdict.tone === "ok"
+            ? "3. Settled"
+            : verdict.tone === "pq"
+              ? "3. Confirmed"
+              : verdict.tone === "warn"
+                ? "3. Blocked"
+                : "3. Rejected"
+          : "3. Settled / Blocked";
 
   const step1State = isRunning || verdict || lastError ? "done" : "idle";
   const step2State = isRunning
@@ -78,17 +88,21 @@ export function ExecutionStatusBar({
     ? "idle"
     : lastError
       ? "danger"
-      : verdict
-        ? verdict.tone
-        : "idle";
+      : statusNotice
+        ? "info"
+        : verdict
+          ? verdict.tone
+          : "idle";
 
   const barToneClass = isRunning
     ? "exec-bar--running"
     : lastError
       ? "exec-bar--danger"
-      : verdict
-        ? `exec-bar--${verdict.tone}`
-        : "exec-bar--idle";
+      : statusNotice
+        ? "exec-bar--info"
+        : verdict
+          ? `exec-bar--${verdict.tone}`
+          : "exec-bar--idle";
 
   return (
     <section
@@ -151,6 +165,17 @@ export function ExecutionStatusBar({
                   <span>Error</span>
                 </span>
                 <span className="exec-verdict-text">{lastError}</span>
+              </>
+            ) : statusNotice ? (
+              <>
+                <span
+                  className="exec-badge exec-badge--info"
+                  data-testid="exec-readonly-badge"
+                >
+                  <ShieldCheckIcon />
+                  <span>{statusNotice.badge}</span>
+                </span>
+                <span className="exec-verdict-text">{statusNotice.text}</span>
               </>
             ) : verdict ? (
               <>

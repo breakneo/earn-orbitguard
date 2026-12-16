@@ -246,6 +246,12 @@ export class OrbitGuardClient {
       throw new OrbitGuardPolicyError(
         parseContractError(sim.error, {
           scope: errorScope,
+          accountContractId: this.accountContractId,
+          guardianContractId: this.cachedGuardianId,
+          ...(contractId !== this.accountContractId &&
+          contractId !== this.cachedGuardianId
+            ? { tokenContractId: contractId }
+            : {}),
           diagnosticEvents: sim.events,
         }),
       );
@@ -479,6 +485,9 @@ export class OrbitGuardClient {
       throw new OrbitGuardPolicyError(
         parseContractError(recordSim.error, {
           scope: "account",
+          accountContractId: this.accountContractId,
+          guardianContractId: this.cachedGuardianId,
+          tokenContractId,
           diagnosticEvents: recordSim.events,
         }),
       );
@@ -552,6 +561,9 @@ export class OrbitGuardClient {
       throw new OrbitGuardPolicyError(
         parseContractError(enforceSim.error, {
           scope: "account",
+          accountContractId: this.accountContractId,
+          guardianContractId: this.cachedGuardianId,
+          tokenContractId,
           diagnosticEvents: enforceSim.events,
         }),
       );
@@ -589,13 +601,21 @@ export class OrbitGuardClient {
         ? JSON.stringify(sent.errorResult.toJson())
         : `sendTransaction returned status "${sent.status}"`;
       throw new OrbitGuardPolicyError(
-        parseContractError(rawErr, { scope: "account" }),
+        parseContractError(rawErr, {
+          scope: "account",
+          accountContractId: this.accountContractId,
+          guardianContractId: this.cachedGuardianId,
+          tokenContractId: options.tokenContractId,
+        }),
       );
     }
 
     return pollTransaction(this.rpcServer, sent.hash, {
       network: this.network,
       errorScope: "account",
+      accountContractId: this.accountContractId,
+      guardianContractId: this.cachedGuardianId,
+      tokenContractId: options.tokenContractId,
     });
   }
 
@@ -644,6 +664,8 @@ export class OrbitGuardClient {
       throw new OrbitGuardPolicyError(
         parseContractError(sim.error, {
           scope: "guardian",
+          accountContractId: this.accountContractId,
+          guardianContractId: this.cachedGuardianId,
           diagnosticEvents: sim.events,
         }),
       );
@@ -658,13 +680,19 @@ export class OrbitGuardClient {
         ? JSON.stringify(sent.errorResult.toJson())
         : `sendTransaction returned status "${sent.status}"`;
       throw new OrbitGuardPolicyError(
-        parseContractError(rawErr, { scope: "guardian" }),
+        parseContractError(rawErr, {
+          scope: "guardian",
+          accountContractId: this.accountContractId,
+          guardianContractId: this.cachedGuardianId,
+        }),
       );
     }
 
     const confirmed = await pollTransaction(this.rpcServer, sent.hash, {
       network: this.network,
       errorScope: "guardian",
+      accountContractId: this.accountContractId,
+      guardianContractId: this.cachedGuardianId,
     });
 
     return {

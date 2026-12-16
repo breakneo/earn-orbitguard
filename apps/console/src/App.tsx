@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionGrid } from "./components/ActionGrid";
 import { AuditFeed } from "./components/AuditFeed";
 import { CustomPaymentProbe } from "./components/CustomPaymentProbe";
-import { ExecutionStatusBar } from "./components/ExecutionStatusBar";
+import {
+  ExecutionStatusBar,
+  type ExecutionStatusNotice,
+} from "./components/ExecutionStatusBar";
 import { IntegrateModal } from "./components/IntegrateModal";
 import { KpiStrip } from "./components/KpiStrip";
 import { MissionHeader } from "./components/MissionHeader";
@@ -190,6 +193,8 @@ export function App() {
   const [busyMode, setBusyMode] = useState<"payment" | "governance">("payment");
   const [verdict, setVerdict] = useState<ExecutionVerdict | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] =
+    useState<ExecutionStatusNotice | null>(null);
   const [tour, setTour] = useState<TourProgressState>(INITIAL_TOUR_STATE);
   const [openModal, setOpenModal] = useState<ConsoleModalKind>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -320,6 +325,7 @@ export function App() {
           }
           setConnectionMode("live");
           setLastError(null);
+          setStatusNotice(null);
           retryCountRef.current = 0;
 
           if (options?.manual) {
@@ -609,6 +615,7 @@ export function App() {
           : `Executing ${payload.scenario.replaceAll("_", " ")} on Stellar Testnet...`,
       );
       setLastError(null);
+      setStatusNotice(null);
       announce(
         useBrowserKey
           ? `Signing ${payload.scenario.replaceAll("_", " ")} in browser with ML-DSA-65.`
@@ -673,6 +680,7 @@ export function App() {
         `Probing ${payload.amountXlm} XLM → ${truncateMiddle(payload.merchantAddress, 6, 4)} via HTTP 402 & __check_auth...`,
       );
       setLastError(null);
+      setStatusNotice(null);
       announce(
         `Sending custom payment probe of ${payload.amountXlm} XLM on Stellar Testnet.`,
       );
@@ -742,6 +750,7 @@ export function App() {
           : "Signing CAP-87 ML-DSA-65 policy update and submitting to Stellar Testnet...",
       );
       setLastError(null);
+      setStatusNotice(null);
       announce("Signing ML-DSA-65 policy update on Stellar Testnet.");
 
       try {
@@ -853,6 +862,7 @@ export function App() {
         "Generating ML-DSA-65 keypair in browser & deploying non-custodial vault on Testnet...",
       );
       setLastError(null);
+      setStatusNotice(null);
 
       try {
         // Keypair generated strictly inside browser memory — secret key NEVER transmitted!
@@ -1105,6 +1115,7 @@ export function App() {
     let latestAccountSnapshot = account;
 
     setLastError(null);
+    setStatusNotice(null);
 
     for (let i = 0; i < FOUR_ACT_TOUR_STEPS.length; i++) {
       if (!mountedRef.current || tourCancelRequestedRef.current) {
@@ -1227,14 +1238,24 @@ export function App() {
 
   const handleOfflineClick = useCallback(() => {
     if (connectionMode === "connecting") return;
-    const msg =
+    const notice: ExecutionStatusNotice =
       connectionMode === "live"
-        ? "This action requires an active signer on the selected vault. Open Vaults to switch or import a browser ML-DSA-65 key."
+        ? {
+            badge: "Watch-Only Vault",
+            text: "This vault has no active signer. Open Vaults to switch vaults or import an encrypted browser ML-DSA-65 key.",
+          }
         : connectionMode === "rpc-readonly"
-          ? "Read-only Testnet RPC preview (no local signer). Inspect any C... vault in Vaults, test ML-DSA-65 in PQ Lab, or run pnpm demo locally for live agent payments."
-          : "Local sandbox is offline. Start the stack with pnpm demo to execute live Stellar Testnet transactions.";
-    setLastError(msg);
-    announce(msg);
+          ? {
+              badge: "Read-Only Preview",
+              text: "Live Testnet RPC preview (read-only). Run pnpm demo locally for write transactions, or inspect any C... vault in Vaults and test ML-DSA-65 in PQ Lab.",
+            }
+          : {
+              badge: "Snapshot Preview",
+              text: "Local sandbox is offline. Run pnpm demo locally for live Testnet transactions, or open PQ Lab offline.",
+            };
+    setLastError(null);
+    setStatusNotice(notice);
+    announce(notice.text);
   }, [announce, connectionMode]);
 
   const isAnyBusy =
@@ -1278,6 +1299,7 @@ export function App() {
         busyMode={busyMode}
         verdict={verdict}
         lastError={lastError}
+        statusNotice={statusNotice}
         tour={tour}
         onStartTour={() => void handleStartTour()}
         onCancelTour={handleCancelTour}
@@ -1320,20 +1342,24 @@ export function App() {
           {/* Compact Custody & Beta Security Telemetry Bar */}
           <footer className="workspace-telemetry-footer">
             <div className="telemetry-footer-left mono-code">
-              <span className="telemetry-vault-tag">
+              <span
+                className="telemetry-vault-tag"
+                title={activeVault?.label ?? "Default Sandbox"}
+              >
                 {activeVault?.label ?? "Default Sandbox"}
               </span>
               <span className="telemetry-sep" aria-hidden="true">·</span>
-              <span title={account.accountContractId}>
+              <span className="telemetry-contract-id" title={account.accountContractId}>
                 Acct {truncateMiddle(account.accountContractId, 4, 4)}
               </span>
               <span className="telemetry-sep" aria-hidden="true">·</span>
-              <span title={account.guardianContractId}>
+              <span className="telemetry-contract-id" title={account.guardianContractId}>
                 PQ {truncateMiddle(account.guardianContractId, 4, 4)}
               </span>
             </div>
             <span className="telemetry-beta-note">
-              Protocol 30 Testnet Beta · Unaudited smart contracts
+              <span className="telemetry-beta-prefix">Protocol 30 </span>
+              Testnet Beta · Unaudited
             </span>
           </footer>
         </div>
@@ -1389,6 +1415,7 @@ export function App() {
         open={openModal === "integrate"}
         onClose={() => setOpenModal(null)}
         account={account}
+        allowlistedMerchant={merchants.allowlisted}
         onAnnounce={announce}
       />
     </div>

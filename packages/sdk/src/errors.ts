@@ -1,4 +1,4 @@
-import type { xdr } from "@stellar/stellar-sdk";
+import { StrKey, type xdr } from "@stellar/stellar-sdk";
 
 /**
  * Human-readable error decoding for `OrbitGuardAccount` (`AccountError` 1..18),
@@ -193,12 +193,42 @@ export class OrbitGuardPolicyError extends Error {
 export interface ParseContractErrorOptions {
   scope?: "account" | "guardian";
   /**
+   * Known Soroban contract IDs involved in the invocation so diagnostic `ScError::Contract(#N)`
+   * events are strictly mapped to the emitting contract rather than conflating SAC token error
+   * codes (e.g. Native XLM SAC `BalanceError #10`) with `OrbitGuardAccount` error codes
+   * (e.g. `AccountError::InsufficientDelegates #10`).
+   */
+  accountContractId?: string;
+  guardianContractId?: string;
+  tokenContractId?: string;
+  /**
    * Optional Soroban RPC `DiagnosticEvent[]` from a failed simulation or transaction.
    * When `__check_auth` rejects, Soroban wraps the top-level error as `Error(Auth, InvalidAction)`
    * while emitting the exact inner `ScError::Contract(#N)` or `ScError::Crypto(InvalidInput)`
    * inside `diagnosticEvents`.
    */
   diagnosticEvents?: readonly xdr.DiagnosticEvent[];
+}
+
+interface ExtractedDiagnosticError {
+  scError: xdr.ScError;
+  contractId: string | null;
+  messages: string[];
+}
+
+const SAC_BALANCE_ERROR_PATTERN =
+  /balance is not sufficient|resulting balance is not within the allowed range/i;
+
+function encodeDiagnosticContractId(
+  diag: xdr.DiagnosticEvent,
+): string | null {
+  const cid = diag.event.contractId;
+  if (!cid) return null;
+  try {
+    return StrKey.encodeContract(cid.value);
+  } catch {
+    return null;
+  }
 }
 
 function collectScErrorsFromVal(val: xdr.ScVal, out: xdr.ScError[]): void {
@@ -211,25 +241,179 @@ function collectScErrorsFromVal(val: xdr.ScVal, out: xdr.ScError[]): void {
   }
 }
 
-function extractScErrorsFromDiagnostics(
+function collectMessagesFromVal(val: xdr.ScVal, out: string[]): void {
+  if (val.type === "scvString") {
+    out.push(val.str.toString());
+  } else if (val.type === "scvSymbol") {
+    out.push(val.sym.toString());
+  } else if (val.type === "scvVec" && val.vec) {
+    for (const item of val.vec) {
+      collectMessagesFromVal(item, out);
+    }
+  } else if (val.type === "scvMap" && val.map) {
+    for (const entry of val.map) {
+      collectMessagesFromVal(entry.key, out);
+      collectMessagesFromVal(entry.val, out);
+    }
+  }
+}
+
+function extractDiagnosticErrors(
   diagnosticEvents: readonly xdr.DiagnosticEvent[] | undefined,
-): xdr.ScError[] {
+): ExtractedDiagnosticError[] {
   if (!diagnosticEvents || diagnosticEvents.length === 0) return [];
-  const errors: xdr.ScError[] = [];
+  const entries: ExtractedDiagnosticError[] = [];
   for (const diag of diagnosticEvents) {
     const body = diag.event.body;
     if (body.type !== "v0") continue;
+
+    const scErrors: xdr.ScError[] = [];
+    const messages: string[] = [];
     for (const topic of body.v0.topics) {
-      collectScErrorsFromVal(topic, errors);
+      collectScErrorsFromVal(topic, scErrors);
+      collectMessagesFromVal(topic, messages);
     }
-    collectScErrorsFromVal(body.v0.data, errors);
+    collectScErrorsFromVal(body.v0.data, scErrors);
+    collectMessagesFromVal(body.v0.data, messages);
+
+    if (scErrors.length === 0) continue;
+    const contractId = encodeDiagnosticContractId(diag);
+    for (const scError of scErrors) {
+      entries.push({ scError, contractId, messages });
+    }
   }
-  return errors;
+  return entries;
+}
+
+function decodeContractDiagnosticEntry(
+  entry: ExtractedDiagnosticError,
+  raw: string,
+  options: ParseContractErrorOptions,
+): DecodedOrbitGuardError | null {
+  if (entry.scError.type !== "sceContract") return null;
+  const num = entry.scError.contractCode;
+  const scope = options.scope ?? "account";
+  const cid = entry.contractId;
+  const msgText = entry.messages.join(" ");
+  const hasBalanceText = SAC_BALANCE_ERROR_PATTERN.test(msgText);
+  const suffix = cid
+    ? `[DiagnosticEvent(${cid}): Error(Contract, #${num})]`
+    : `[DiagnosticEvent: Error(Contract, #${num})]`;
+
+  // 1) Explicit SAC/SEP-41 token contract match or balance failure message
+  const isTokenContract =
+    Boolean(options.tokenContractId) && cid === options.tokenContractId;
+  if (isTokenContract || hasBalanceText) {
+    if (num === 10 || hasBalanceText) {
+      return {
+        code: "INSUFFICIENT_BALANCE",
+        contractErrorNumber: num,
+        reason: "Vault XLM balance is insufficient for this transfer amount.",
+        isPolicyRejection: false,
+        rawError: `${raw} ${suffix}`,
+      };
+    }
+    return {
+      code: "UNKNOWN_CONTRACT_ERROR",
+      contractErrorNumber: num,
+      reason:
+        msgText.trim().length > 0
+          ? `Token contract rejected transfer (#${num}): ${msgText.trim()}`
+          : `Token contract exited with error code #${num}.`,
+      isPolicyRejection: false,
+      rawError: `${raw} ${suffix}`,
+    };
+  }
+
+  // 2) Explicit PqGuardian contract match
+  const isGuardianContract =
+    Boolean(options.guardianContractId) && cid === options.guardianContractId;
+  if (isGuardianContract) {
+    const descriptor = GUARDIAN_ERROR_MAP[num];
+    if (descriptor) {
+      return {
+        code: descriptor.code,
+        contractErrorNumber: num,
+        reason: descriptor.reason,
+        isPolicyRejection: descriptor.isPolicyRejection,
+        rawError: `${raw} ${suffix}`,
+      };
+    }
+    return {
+      code: "UNKNOWN_CONTRACT_ERROR",
+      contractErrorNumber: num,
+      reason: `PqGuardian contract exited with unrecognized error code #${num}.`,
+      isPolicyRejection: false,
+      rawError: `${raw} ${suffix}`,
+    };
+  }
+
+  // 3) Explicit OrbitGuardAccount contract match
+  const isAccountContract =
+    Boolean(options.accountContractId) && cid === options.accountContractId;
+  if (isAccountContract) {
+    const descriptor = ACCOUNT_ERROR_MAP[num];
+    if (descriptor) {
+      return {
+        code: descriptor.code,
+        contractErrorNumber: num,
+        reason: descriptor.reason,
+        isPolicyRejection: descriptor.isPolicyRejection,
+        rawError: `${raw} ${suffix}`,
+      };
+    }
+    return {
+      code: "UNKNOWN_CONTRACT_ERROR",
+      contractErrorNumber: num,
+      reason: `OrbitGuardAccount exited with unrecognized error code #${num}.`,
+      isPolicyRejection: false,
+      rawError: `${raw} ${suffix}`,
+    };
+  }
+
+  // 4) Emitted by an external contract that does NOT match accountContractId or guardianContractId:
+  //    NEVER misattribute external contract error numbers (such as SAC #10) to OrbitGuardAccount!
+  if (
+    cid !== null &&
+    (options.accountContractId !== undefined ||
+      options.guardianContractId !== undefined)
+  ) {
+    return {
+      code: "UNKNOWN_CONTRACT_ERROR",
+      contractErrorNumber: num,
+      reason:
+        msgText.trim().length > 0
+          ? `External contract ${cid} exited with error #${num}: ${msgText.trim()}`
+          : `External contract ${cid} exited with error code #${num}.`,
+      isPolicyRejection: false,
+      rawError: `${raw} ${suffix}`,
+    };
+  }
+
+  // 5) Unscoped / host-synthetic diagnostic event without contractId (or caller omitted contract IDs)
+  const table = scope === "guardian" ? GUARDIAN_ERROR_MAP : ACCOUNT_ERROR_MAP;
+  const descriptor = table[num];
+  if (descriptor) {
+    return {
+      code: descriptor.code,
+      contractErrorNumber: num,
+      reason: descriptor.reason,
+      isPolicyRejection: descriptor.isPolicyRejection,
+      rawError: `${raw} ${suffix}`,
+    };
+  }
+  return {
+    code: "UNKNOWN_CONTRACT_ERROR",
+    contractErrorNumber: num,
+    reason: `Contract exited with unrecognized error code #${num}.`,
+    isPolicyRejection: false,
+    rawError: `${raw} ${suffix}`,
+  };
 }
 
 /**
  * Extracts and decodes Soroban contract/host errors from RPC simulation strings,
- * XDR diagnostic events, or thrown `Error` instances into structured policy diagnostics.
+ * contract-scoped XDR diagnostic events, or thrown `Error` instances into structured policy diagnostics.
  */
 export function parseContractError(
   error: unknown,
@@ -255,36 +439,39 @@ export function parseContractError(
   const scope = options.scope ?? "account";
   const table = scope === "guardian" ? GUARDIAN_ERROR_MAP : ACCOUNT_ERROR_MAP;
 
-  // 1) Inspect structured XDR DiagnosticEvents first!
+  // 1) Inspect contract-scoped structured XDR DiagnosticEvents first!
   // Inside custom-account `__check_auth`, Soroban emits the specific inner
   // `sceContract(#N)` or `sceCrypto` event before wrapping the outer error as `sceAuth`.
-  const diagErrors = extractScErrorsFromDiagnostics(options.diagnosticEvents);
-  const contractDiag = diagErrors.find((e) => e.type === "sceContract");
-  if (contractDiag && contractDiag.type === "sceContract") {
-    const num = contractDiag.contractCode;
-    const descriptor = table[num];
-    if (descriptor) {
-      return {
-        code: descriptor.code,
-        contractErrorNumber: num,
-        reason: descriptor.reason,
-        isPolicyRejection: descriptor.isPolicyRejection,
-        rawError: `${raw} [DiagnosticEvent: Error(Contract, #${num})]`,
-      };
+  const diagEntries = extractDiagnosticErrors(options.diagnosticEvents);
+  const contractEntries = diagEntries.filter(
+    (entry) => entry.scError.type === "sceContract",
+  );
+  if (contractEntries.length > 0) {
+    // Prefer an error emitted by the scoped target contract (e.g. PqGuardian under guardian scope
+    // or OrbitGuardAccount under account scope) if multiple contract errors were emitted.
+    const preferredContractId =
+      scope === "guardian"
+        ? options.guardianContractId
+        : options.accountContractId;
+    const primaryEntry =
+      (preferredContractId
+        ? contractEntries.find((e) => e.contractId === preferredContractId)
+        : undefined) ?? contractEntries[0]!;
+    const decoded = decodeContractDiagnosticEntry(primaryEntry, raw, options);
+    if (decoded) {
+      return decoded;
     }
-    return {
-      code: "UNKNOWN_CONTRACT_ERROR",
-      contractErrorNumber: num,
-      reason: `Contract exited with unrecognized error code #${num}.`,
-      isPolicyRejection: false,
-      rawError: `${raw} [DiagnosticEvent: Error(Contract, #${num})]`,
-    };
   }
 
-  const cryptoDiag = diagErrors.find((e) => e.type === "sceCrypto");
-  if (cryptoDiag && cryptoDiag.type === "sceCrypto") {
+  const cryptoEntry = diagEntries.find(
+    (entry) => entry.scError.type === "sceCrypto",
+  );
+  if (cryptoEntry && cryptoEntry.scError.type === "sceCrypto") {
     const isGuardian =
-      scope === "guardian" || /ml_dsa_65_verify|pq_guardian/i.test(raw);
+      scope === "guardian" ||
+      (Boolean(options.guardianContractId) &&
+        cryptoEntry.contractId === options.guardianContractId) ||
+      /ml_dsa_65_verify|pq_guardian/i.test(raw);
     return {
       code: isGuardian ? "INVALID_GUARDIAN_SIG" : "INVALID_AGENT_SIG",
       contractErrorNumber: null,
@@ -292,11 +479,24 @@ export function parseContractError(
         ? "ML-DSA-65 post-quantum guardian signature failed Protocol 30 CAP-87 verification."
         : "Ed25519 AI agent signature failed verification (wrong or rotated agent key).",
       isPolicyRejection: true,
-      rawError: `${raw} [DiagnosticEvent: Error(Crypto, ${cryptoDiag.code.name})]`,
+      rawError: `${raw} [DiagnosticEvent: Error(Crypto, ${cryptoEntry.scError.code.name})]`,
     };
   }
 
-  // 2) Fallback: parse raw string patterns
+  // 2) Fallback: check explicit SAC balance text BEFORE generic Error(Contract, #N)
+  if (SAC_BALANCE_ERROR_PATTERN.test(raw)) {
+    const contractMatch = raw.match(/Error\(Contract,\s*#(\d+)\)/i);
+    return {
+      code: "INSUFFICIENT_BALANCE",
+      contractErrorNumber: contractMatch?.[1]
+        ? Number.parseInt(contractMatch[1], 10)
+        : null,
+      reason: "Vault XLM balance is insufficient for this transfer amount.",
+      isPolicyRejection: false,
+      rawError: raw,
+    };
+  }
+
   // Match `Error(Contract, #6)` or `HostError: Error(Contract, #4)`
   const contractMatch = raw.match(/Error\(Contract,\s*#(\d+)\)/i);
   if (contractMatch?.[1]) {
@@ -346,22 +546,6 @@ export function parseContractError(
     };
   }
 
-  // Match SAC insufficient balance message
-  if (
-    /balance is not sufficient|resulting balance is not within the allowed range/i.test(
-      raw,
-    )
-  ) {
-    return {
-      code: "INSUFFICIENT_BALANCE",
-      contractErrorNumber: null,
-      reason:
-        "Smart account token balance is insufficient for the requested payment.",
-      isPolicyRejection: false,
-      rawError: raw,
-    };
-  }
-
   return {
     code: "UNKNOWN_CONTRACT_ERROR",
     contractErrorNumber: null,
@@ -370,3 +554,6 @@ export function parseContractError(
     rawError: raw,
   };
 }
+
+/** Alias for `parseContractError` for clearer semantic naming in callers. */
+export const decodeOrbitGuardError = parseContractError;

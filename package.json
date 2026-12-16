@@ -11,7 +11,7 @@
   "scripts": {
     "build": "pnpm -r --if-present build",
     "cli:build": "pnpm --filter @orbitguard/cli build",
-    "orbitguard": "pnpm --filter @orbitguard/cli exec tsx --conditions=orbitguard-source src/bin.ts",
+    "orbitguard": "tsx --conditions=orbitguard-source packages/cli/src/bin.ts",
     "typecheck": "pnpm --filter @orbitguard/sdk build && pnpm --filter @orbitguard/mpp-sandbox build && pnpm -r --if-present typecheck",
     "lint": "eslint packages apps scripts",
     "test": "vitest run",

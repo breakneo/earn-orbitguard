@@ -26,7 +26,7 @@ Autonomous AI agents increasingly pay for market data, metered LLM inference, an
 
 ```mermaid
 flowchart LR
-    subgraph Client["Full-Bleed Non-Custodial Console V3 (apps/console · :5173)"]
+    subgraph Client["Full-Bleed Non-Custodial Console V4 (apps/console · :5173)"]
         UI["Pinned Execution Bar · Live Custom Probe\n4-Act Tour · 6 Scenarios"]
         VAULT["Browser ML-DSA-65 Vault Keystore\nIn-Memory Keygen · Local Sign · AES-256-GCM Backup"]
         MOD["Native <dialog> Modals\nVaults · Policy Settings · PQ Lab · Integrate"]
@@ -61,10 +61,10 @@ flowchart LR
     ACCT <-->|"CAP-71 Delegate / authorize_governance"| PQG
 ```
 
-## Strategy Console V3 Preview
+## Strategy Console V4 Preview
 
 ### Full-Bleed Zero-Scroll Single-Screen Workspace, Non-Custodial Badge & Inline Custom Probe
-![OrbitGuard V3 full-bleed zero-scroll single-screen console showing Non-Custodial Key status, Vaults modal trigger, pinned top execution pipeline bar, inline Live Custom Payment Probe, 2x2 payment grid, Browser ML-DSA-65 guardian controls, and live on-chain audit feed](docs/screenshots/console-desktop.png)
+![OrbitGuard V4 full-bleed zero-scroll single-screen console showing Non-Custodial Key status, Vaults modal trigger, pinned top execution pipeline bar, inline Live Custom Payment Probe, 2x2 payment grid, Browser ML-DSA-65 guardian controls, and live on-chain audit feed](docs/screenshots/console-desktop.png)
 
 ### Non-Custodial Browser ML-DSA-65 Vault Manager & AES-256-GCM Backups
 ![OrbitGuard Non-Custodial Vault Manager modal showing in-browser ML-DSA-65 vault creation, multi-vault switching, external contract attach, PBKDF2-SHA256 + AES-256-GCM encrypted backup export/restore, and safe non-secret .env.orbitguard export](docs/screenshots/console-vault-modal.png)
@@ -77,7 +77,7 @@ flowchart LR
 
 ## Verified Stellar Testnet Contracts & Transactions (Protocol 30)
 
-All contract IDs, optimized Wasm hashes, and confirmed transaction hashes are recorded verbatim in [`docs/deployments.testnet.json`](./docs/deployments.testnet.json).
+All contract IDs, optimized Wasm hashes, and confirmed transaction hashes are recorded verbatim in [`docs/deployments.testnet.json`](./docs/deployments.testnet.json). *(Note on timestamps: Stellar Horizon displays UTC timestamps `2026-12-14T16:31Z–17:03Z`, which correspond to `2026-12-15 00:31–01:03 UTC+8`, strictly within the Stellar Hacks: Full Orbit hackathon window.)*
 
 ### Base Protocol 30 Contracts (M1 Deployment)
 
@@ -147,21 +147,24 @@ pnpm demo:e2e
 Provisions fresh ephemeral Testnet instances, executes all 4 policy/governance scenarios + metered streaming + old-key revocation checks, and prints verifiable Stellar Expert URLs.
 
 ### 5. Use the `@orbitguard/cli` Command-Line Interface (Zero-Prebuild Cold-Start)
-Works immediately after `pnpm install` with zero prior `pnpm build` step:
+Works immediately after `pnpm install` with zero prior `pnpm build` step. Use `pnpm -s orbitguard` (or `pnpm orbitguard`) to preserve exact exit codes (`0` = settled/ok, `1` = usage/runtime error, `2` = deterministic on-chain policy rejection) with pure JSON stdout when `--json` is passed:
 ```sh
-# Query any deployed Protocol 30 OrbitGuardAccount live on Stellar Testnet
-pnpm orbitguard status --account CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC --json
+# 1. Query any deployed Protocol 30 OrbitGuardAccount live on Stellar Testnet
+pnpm -s orbitguard status --account CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC --json
 
-# Provision a fresh non-custodial Testnet vault (writes 0600 local vault.orbitguard.json, gitignored)
-pnpm orbitguard init-vault --daily 20 --per-tx 5 --out vault.orbitguard.json --json
+# 2. Fetch the running sandbox's allowlisted merchant (when pnpm demo is active)
+MERCHANT=$(curl -s http://127.0.0.1:3042/api/health | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.merchants.allowlisted)")
 
-# Pay an HTTP 402 MPP endpoint via OrbitGuardAccount.__check_auth
-pnpm orbitguard pay http://127.0.0.1:3042/api/market-signal --config vault.orbitguard.json --amount 1.5 --json
+# 3. Provision a fresh non-custodial Testnet vault allowlisting that merchant (writes 0600 vault.orbitguard.json, gitignored)
+pnpm -s orbitguard init-vault --daily 20 --per-tx 5 --merchant "$MERCHANT" --out vault.orbitguard.json --json
 
-# Sign ML-DSA-65 (orbitguard-pq-v1) governance locally from CLI
-pnpm orbitguard freeze --config vault.orbitguard.json --json
-pnpm orbitguard rotate-key --config vault.orbitguard.json --json
-pnpm orbitguard unfreeze --config vault.orbitguard.json --json
+# 4. Pay an HTTP 402 MPP endpoint via OrbitGuardAccount.__check_auth (settles on the first try; over-cap exits 2)
+pnpm -s orbitguard pay http://127.0.0.1:3042/api/market-signal --config vault.orbitguard.json --amount 1.5 --json
+
+# 5. Sign ML-DSA-65 (orbitguard-pq-v1) governance locally from CLI
+pnpm -s orbitguard freeze --config vault.orbitguard.json --json
+pnpm -s orbitguard rotate-key --config vault.orbitguard.json --json
+pnpm -s orbitguard unfreeze --config vault.orbitguard.json --json
 ```
 
 ### 6. Verify Soroban Smart Contracts (Rust)
@@ -187,7 +190,7 @@ stellar contract build
 - `packages/sdk/` — `@orbitguard/sdk` TypeScript SDK (ML-DSA-65, CAP-71 auth, governance prepare/submit, XDR diagnostics, deployment)
 - `packages/mpp-sandbox/` — `@orbitguard/mpp-sandbox` HTTP 402 MPP server, non-custodial governance relayer, custom probe & AI Agent E2E runner
 - `packages/cli/` — `@orbitguard/cli` Developer & Ops CLI (`status`, `init-vault`, `pay`, `freeze`, `unfreeze`, `rotate-key`)
-- `apps/console/` — `@orbitguard/console` Full-Bleed Non-Custodial Strategy Console V3 (Vite + React + TypeScript)
+- `apps/console/` — `@orbitguard/console` Full-Bleed Non-Custodial Strategy Console V4 (Vite + React + TypeScript)
 - `scripts/demo.mjs` — One-command `pnpm demo` launcher
 - `docs/deployments.testnet.json` — Verified Testnet contract IDs & transaction proofs
 - `docs/PROOF_OF_WORK.md` — Submission Proof of Work summary
