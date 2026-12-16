@@ -12,7 +12,10 @@ import {
   type StellarNetworkName,
 } from "@orbitguard/sdk";
 import type { SandboxStateTracker } from "./activity.js";
-import type { OrbitGuardAgentRunner } from "./agent.js";
+import type {
+  OrbitGuardAgentRunner,
+  SerializedAccountSnapshot,
+} from "./agent.js";
 
 export type VaultCustodyMode =
   | "sandbox-demo"
@@ -61,6 +64,12 @@ export interface ManagedVaultRecord {
   provisioningTransactions: ProvisioningTransactionRecord[];
   /** Temporary candidate Ed25519 hot keys created during `/api/governance/prepare` for `rotate_agent_key`. */
   pendingRotatedAgentKeys: Map<string, Keypair>;
+  /** Warm in-memory snapshot cache so `/api/health` and `/api/account/state` return in <20ms. */
+  cachedSnapshot?: SerializedAccountSnapshot;
+  /** Epoch ms timestamp when `cachedSnapshot` was last updated. */
+  cachedAt?: number;
+  /** Deduplicated in-flight snapshot refresh promise. */
+  refreshInFlight?: Promise<SerializedAccountSnapshot>;
 }
 
 export function toVaultSummary(vault: ManagedVaultRecord): VaultSummary {

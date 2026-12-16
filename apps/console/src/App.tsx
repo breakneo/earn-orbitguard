@@ -19,12 +19,14 @@ import {
   executeSandboxScenario,
   fetchSandboxAccountState,
   fetchSandboxHealth,
+  fetchVaults,
   prepareGovernanceAction,
   provisionNonCustodialVault,
   selectVault,
   submitSignedGovernanceAction,
   updateSandboxPolicy,
 } from "./lib/api";
+import { fetchDirectTestnetSnapshot } from "./lib/directRpc";
 import { formatErrorTag, truncateMiddle } from "./lib/format";
 import {
   generateBrowserGuardianKeypair,
@@ -195,6 +197,51 @@ export function App() {
   const retryCountRef = useRef(0);
   const mountedRef = useRef(true);
   const tourCancelRequestedRef = useRef(false);
+  const inspectedContractRef = useRef(baseline.account.accountContractId);
+
+  const buildDefaultRpcWatchVaults = useCallback((): VaultSummary[] => {
+    const now = baseline.executedAt;
+    return [
+      {
+        id: "rpc_m2_demo",
+        label: "M2 Verified Testnet Vault",
+        custodyMode: "external-watch",
+        accountContractId: baseline.account.accountContractId,
+        guardianContractId: baseline.account.guardianContractId,
+        guardianPublicKeySha256: baseline.guardianPublicKeySha256,
+        allowlistedMerchant: baseline.merchants.allowlisted,
+        untrustedMerchant: baseline.merchants.untrusted,
+        canRunAgentPayments: false,
+        canRelayerSubmitGovernance: false,
+        hasServerGuardianKey: false,
+        createdAt: now,
+      },
+      {
+        id: "rpc_m1_base",
+        label: "M1 Base Verified Contract",
+        custodyMode: "external-watch",
+        accountContractId: baseline.baseContracts.orbitGuardAccount.contractId,
+        guardianContractId: baseline.baseContracts.pqGuardian.contractId,
+        guardianPublicKeySha256:
+          baseline.baseContracts.pqGuardian.guardianPublicKeySha256,
+        allowlistedMerchant: baseline.merchants.allowlisted,
+        untrustedMerchant: baseline.merchants.untrusted,
+        canRunAgentPayments: false,
+        canRelayerSubmitGovernance: false,
+        hasServerGuardianKey: false,
+        createdAt: now,
+      },
+    ];
+  }, [baseline]);
+
+  const isStaticPagesHost = useCallback((): boolean => {
+    if (typeof window === "undefined") return false;
+    const configuredApi = import.meta.env.VITE_API_BASE;
+    if (typeof configuredApi === "string" && configuredApi.trim().length > 0) {
+      return false;
+    }
+    return window.location.hostname.endsWith(".github.io");
+  }, []);
 
   const activeBrowserKey = browserVaultKeys[account.accountContractId] ?? null;
   const hasBrowserGuardianKey = activeBrowserKey !== null;
@@ -236,42 +283,114 @@ export function App() {
       if (options?.manual) {
         setIsRefreshing(true);
       }
+      const skipLocalSandbox = isStaticPagesHost();
       try {
-        const health = await fetchSandboxHealth();
-        if (!mountedRef.current) return false;
-        if (!health.ok) {
-          throw new Error("Sandbox health check returned ok=false");
-        }
+        if (!skipLocalSandbox) {
+          const [health, state, vaultsList] = await Promise.all([
+            fetchSandboxHealth(4_500),
+            fetchSandboxAccountState({
+              refresh: options?.manual,
+              timeoutMs: 4_500,
+            }),
+            fetchVaults(4_500).catch(() => null),
+          ]);
+          if (!mountedRef.current) return false;
+          if (!health.ok) {
+            throw new Error("Sandbox health check returned ok=false");
+          }
 
-        const state = await fetchSandboxAccountState();
+          setAccount(state.account);
+          inspectedContractRef.current = state.account.accountContractId;
+          setMerchants(state.merchants);
+          setRevokedAgentKeys(state.revokedAgentKeys ?? []);
+          setLiveTimeline(activityToTimelineItems(state.recentActivity));
+          setDemoScenariosReady(Boolean(health.demoScenariosReady));
+          const resolvedActiveVault =
+            state.activeVault ??
+            vaultsList?.activeVault ??
+            health.activeVault ??
+            null;
+          const resolvedVaults =
+            vaultsList?.vaults ?? state.vaults ?? health.vaults ?? [];
+          if (resolvedActiveVault) {
+            setActiveVault(resolvedActiveVault);
+          }
+          if (resolvedVaults.length > 0) {
+            setVaults(resolvedVaults);
+          }
+          setConnectionMode("live");
+          setLastError(null);
+          retryCountRef.current = 0;
+
+          if (options?.manual) {
+            announce(
+              "Synchronized live account telemetry from Stellar Testnet.",
+            );
+          }
+          return true;
+        }
+      } catch {
+        // Fall through to browser-direct public Stellar Testnet RPC inspection
+      }
+
+      try {
+        const targetContractId = inspectedContractRef.current;
+        const rpcSnapshot = await fetchDirectTestnetSnapshot(targetContractId, {
+          timeoutMs: 8_000,
+        });
         if (!mountedRef.current) return false;
 
-        setAccount(state.account);
-        setMerchants(state.merchants);
-        setRevokedAgentKeys(state.revokedAgentKeys ?? []);
-        setLiveTimeline(activityToTimelineItems(state.recentActivity));
-        setDemoScenariosReady(Boolean(health.demoScenariosReady));
-        if (state.activeVault ?? health.activeVault) {
-          setActiveVault(state.activeVault ?? health.activeVault ?? null);
-        }
-        if (state.vaults ?? health.vaults) {
-          setVaults(state.vaults ?? health.vaults ?? []);
-        }
-        setConnectionMode("live");
+        setAccount(rpcSnapshot);
+        setMerchants({
+          allowlisted:
+            rpcSnapshot.allowlist[0] ?? baseline.merchants.allowlisted,
+          untrusted: baseline.merchants.untrusted,
+        });
+        setDemoScenariosReady(false);
+        setVaults((prev) => {
+          const baseList =
+            prev.length > 0 ? prev : buildDefaultRpcWatchVaults();
+          const existing = baseList.find(
+            (v) => v.accountContractId === rpcSnapshot.accountContractId,
+          );
+          if (existing) {
+            setActiveVault(existing);
+            return baseList;
+          }
+          const customWatch: VaultSummary = {
+            id: `rpc_${rpcSnapshot.accountContractId.slice(0, 8).toLowerCase()}`,
+            label: `Testnet ${truncateMiddle(rpcSnapshot.accountContractId, 5, 4)}`,
+            custodyMode: "external-watch",
+            accountContractId: rpcSnapshot.accountContractId,
+            guardianContractId: rpcSnapshot.guardianContractId,
+            guardianPublicKeySha256: null,
+            allowlistedMerchant:
+              rpcSnapshot.allowlist[0] ?? baseline.merchants.allowlisted,
+            untrustedMerchant: baseline.merchants.untrusted,
+            canRunAgentPayments: false,
+            canRelayerSubmitGovernance: false,
+            hasServerGuardianKey: false,
+            createdAt: new Date().toISOString(),
+          };
+          setActiveVault(customWatch);
+          return [...baseList, customWatch];
+        });
+        setConnectionMode("rpc-readonly");
         setLastError(null);
-        retryCountRef.current = 0;
 
         if (options?.manual) {
-          announce("Synchronized live account telemetry from Stellar Testnet.");
+          announce(
+            "Synchronized live read-only telemetry directly from Stellar Testnet RPC.",
+          );
         }
-        return true;
+        return skipLocalSandbox;
       } catch {
         if (!mountedRef.current) return false;
         setConnectionMode("static");
         setDemoScenariosReady(false);
         if (options?.manual) {
           announce(
-            "Local sandbox unreachable. Showing verified Stellar Testnet snapshot.",
+            "Local sandbox and public Testnet RPC unreachable. Showing verified Stellar Testnet snapshot.",
           );
         }
         return false;
@@ -281,7 +400,13 @@ export function App() {
         }
       }
     },
-    [announce],
+    [
+      announce,
+      baseline.merchants.allowlisted,
+      baseline.merchants.untrusted,
+      buildDefaultRpcWatchVaults,
+      isStaticPagesHost,
+    ],
   );
 
   useEffect(() => {
@@ -749,6 +874,7 @@ export function App() {
         setActiveVault(res.vault);
         setVaults(res.vaults);
         setAccount(res.accountState);
+        inspectedContractRef.current = res.accountState.accountContractId;
         setMerchants(res.merchants);
         setDemoScenariosReady(Boolean(res.vault.canRunAgentPayments));
 
@@ -796,8 +922,33 @@ export function App() {
       setBusyLabel("Switching active OrbitGuard vault...");
       setLastError(null);
       try {
+        if (connectionMode === "rpc-readonly") {
+          const target = vaults.find((v) => v.id === vaultId);
+          if (!target) {
+            throw new Error(`Vault "${vaultId}" not found.`);
+          }
+          const rpcSnapshot = await fetchDirectTestnetSnapshot(
+            target.accountContractId,
+          );
+          if (!mountedRef.current) return;
+          inspectedContractRef.current = rpcSnapshot.accountContractId;
+          setActiveVault(target);
+          setAccount(rpcSnapshot);
+          setMerchants({
+            allowlisted:
+              rpcSnapshot.allowlist[0] ?? baseline.merchants.allowlisted,
+            untrusted: baseline.merchants.untrusted,
+          });
+          setDemoScenariosReady(false);
+          announce(
+            `Loaded live Testnet RPC state for ${target.label}.`,
+          );
+          return;
+        }
+
         const res = await selectVault(vaultId);
         if (!mountedRef.current) return;
+        inspectedContractRef.current = res.accountState.accountContractId;
         setActiveVault(res.vault);
         setVaults(res.vaults);
         setAccount(res.accountState);
@@ -817,7 +968,13 @@ export function App() {
         }
       }
     },
-    [announce],
+    [
+      announce,
+      baseline.merchants.allowlisted,
+      baseline.merchants.untrusted,
+      connectionMode,
+      vaults,
+    ],
   );
 
   const handleAttachExternalVault = useCallback(
@@ -831,8 +988,58 @@ export function App() {
       );
       setLastError(null);
       try {
+        if (connectionMode === "rpc-readonly") {
+          const rpcSnapshot = await fetchDirectTestnetSnapshot(
+            params.accountContractId,
+          );
+          if (!mountedRef.current) return false;
+          inspectedContractRef.current = rpcSnapshot.accountContractId;
+          const label =
+            params.label?.trim() ||
+            `Attached ${truncateMiddle(rpcSnapshot.accountContractId, 6, 4)}`;
+          const newWatchVault: VaultSummary = {
+            id: `rpc_ext_${rpcSnapshot.accountContractId.slice(0, 8).toLowerCase()}`,
+            label,
+            custodyMode: "external-watch",
+            accountContractId: rpcSnapshot.accountContractId,
+            guardianContractId: rpcSnapshot.guardianContractId,
+            guardianPublicKeySha256: null,
+            allowlistedMerchant:
+              rpcSnapshot.allowlist[0] ?? baseline.merchants.allowlisted,
+            untrustedMerchant: baseline.merchants.untrusted,
+            canRunAgentPayments: false,
+            canRelayerSubmitGovernance: false,
+            hasServerGuardianKey: false,
+            createdAt: new Date().toISOString(),
+          };
+          setVaults((prev) => {
+            const exists = prev.find(
+              (v) => v.accountContractId === newWatchVault.accountContractId,
+            );
+            if (exists) {
+              const updated = { ...exists, label };
+              setActiveVault(updated);
+              return prev.map((v) =>
+                v.accountContractId === updated.accountContractId ? updated : v,
+              );
+            }
+            setActiveVault(newWatchVault);
+            return [...prev, newWatchVault];
+          });
+          setAccount(rpcSnapshot);
+          setMerchants({
+            allowlisted:
+              rpcSnapshot.allowlist[0] ?? baseline.merchants.allowlisted,
+            untrusted: baseline.merchants.untrusted,
+          });
+          setDemoScenariosReady(false);
+          announce(`Attached live Testnet RPC vault ${label}.`);
+          return true;
+        }
+
         const res = await attachExternalVault(params);
         if (!mountedRef.current) return false;
+        inspectedContractRef.current = res.accountState.accountContractId;
         setActiveVault(res.vault);
         setVaults(res.vaults);
         setAccount(res.accountState);
@@ -853,7 +1060,13 @@ export function App() {
         }
       }
     },
-    [announce, refreshAccountStateOnly],
+    [
+      announce,
+      baseline.merchants.allowlisted,
+      baseline.merchants.untrusted,
+      connectionMode,
+      refreshAccountStateOnly,
+    ],
   );
 
   const handleImportDecryptedKey = useCallback(
@@ -1017,7 +1230,9 @@ export function App() {
     const msg =
       connectionMode === "live"
         ? "This action requires an active signer on the selected vault. Open Vaults to switch or import a browser ML-DSA-65 key."
-        : "Local sandbox is offline. Start the stack with pnpm demo to execute live Stellar Testnet transactions.";
+        : connectionMode === "rpc-readonly"
+          ? "Read-only Testnet RPC preview (no local signer). Inspect any C... vault in Vaults, test ML-DSA-65 in PQ Lab, or run pnpm demo locally for live agent payments."
+          : "Local sandbox is offline. Start the stack with pnpm demo to execute live Stellar Testnet transactions.";
     setLastError(msg);
     announce(msg);
   }, [announce, connectionMode]);

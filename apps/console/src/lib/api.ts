@@ -76,10 +76,13 @@ export async function fetchSandboxHealth(
 }
 
 export async function fetchSandboxAccountState(
-  timeoutMs = 8_000,
+  options?: number | { timeoutMs?: number; refresh?: boolean },
 ): Promise<SandboxAccountStateResponse> {
+  const timeoutMs =
+    typeof options === "number" ? options : (options?.timeoutMs ?? 8_000);
+  const refresh = typeof options === "object" && options?.refresh === true;
   return fetchJsonWithTimeout<SandboxAccountStateResponse>(
-    "/api/account/state",
+    refresh ? "/api/account/state?refresh=1" : "/api/account/state",
     { method: "GET" },
     timeoutMs,
   );

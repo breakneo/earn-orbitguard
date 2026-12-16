@@ -384,7 +384,7 @@ export interface AuditTimelineItem {
   stellarLabUrl?: string;
 }
 
-export type ConnectionMode = "connecting" | "live" | "static";
+export type ConnectionMode = "connecting" | "live" | "rpc-readonly" | "static";
 
 export type ConsoleModalKind = "vaults" | "policy" | "pq" | "integrate" | null;
 

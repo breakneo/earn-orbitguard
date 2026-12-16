@@ -22,3 +22,6 @@ test_snapshots/
 *.log
 .vscode/
 .idea/
+
+# Local media / demo video artifacts (keep repo lean)
+artifacts/

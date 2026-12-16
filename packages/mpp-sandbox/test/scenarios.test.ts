@@ -572,4 +572,58 @@ describe("OrbitGuard Sandbox 4-Scenario Orchestration API (/api/demo/run-scenari
     expect(policyGovEntries[0]?.status).toBe("settled");
     expect(policyGovEntries[0]?.txHash).toMatch(/^[0-9a-f]{64}$/);
   });
+
+  it("serves GET /api/health and GET /api/account/state from warm in-memory cache without blocking RPC and refreshes on ?refresh=1", async () => {
+    const agentKp = Keypair.random();
+    const feePayerKp = Keypair.random();
+    const guardianKp = generateGuardianKeypair();
+    const allowlistedMerchant = Keypair.random().publicKey();
+    const untrustedMerchant = Keypair.random().publicKey();
+
+    const mock = createStatefulMockOrbitGuard({
+      accountContractId: TESTNET_DEPLOYMENTS.orbitGuardAccountContractId,
+      guardianContractId: TESTNET_DEPLOYMENTS.pqGuardianContractId,
+      allowlistedMerchant,
+      initialAgentKp: agentKp,
+    });
+
+    let snapshotCalls = 0;
+    const originalGetSnapshot = mock.client.getSnapshot.bind(mock.client);
+    mock.client.getSnapshot = async (...args) => {
+      snapshotCalls += 1;
+      return originalGetSnapshot(...args);
+    };
+
+    running = await startSandboxServer({
+      port: 0,
+      mppSecretKey: "test-warm-cache-secret",
+      tokenContractId: NATIVE_XLM_SAC_TESTNET,
+      allowlistedMerchant,
+      untrustedMerchant,
+      orbitGuardClient: mock.client,
+      settlementAdapter: mock.settlementAdapter,
+      demoSigners: {
+        agentKeypair: agentKp,
+        feePayerKeypair: feePayerKp,
+        guardianSecretKey: guardianKp.secretKey,
+      },
+    });
+
+    // Warmed exactly once on startup before listening
+    expect(snapshotCalls).toBe(1);
+
+    // Repeated /api/health and /api/account/state hit warm cache (0 extra RPC calls)
+    const healthRes = await fetch(`${running.url}/api/health`);
+    expect(healthRes.status).toBe(200);
+    const stateRes = await fetch(`${running.url}/api/account/state`);
+    expect(stateRes.status).toBe(200);
+    const healthRes2 = await fetch(`${running.url}/api/health`);
+    expect(healthRes2.status).toBe(200);
+    expect(snapshotCalls).toBe(1);
+
+    // Explicit ?refresh=1 triggers a fresh on-chain RPC read
+    const forcedRes = await fetch(`${running.url}/api/account/state?refresh=1`);
+    expect(forcedRes.status).toBe(200);
+    expect(snapshotCalls).toBe(2);
+  });
 });

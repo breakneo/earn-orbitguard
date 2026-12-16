@@ -5,6 +5,7 @@
   "description": "TypeScript SDK for OrbitGuard Protocol 30 Soroban Policy Smart Account & ML-DSA-65 Post-Quantum Guardian",
   "exports": {
     ".": {
+      "orbitguard-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }

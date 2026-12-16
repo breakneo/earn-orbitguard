@@ -5,7 +5,8 @@ import react from "@vitejs/plugin-react";
 const sandboxTarget =
   process.env.VITE_SANDBOX_PROXY_TARGET || "http://127.0.0.1:3042";
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  base: process.env.VITE_BASE_PATH || (command === "build" ? "./" : "/"),
   plugins: [react()],
   server: {
     host: "127.0.0.1",
@@ -29,4 +30,4 @@ export default defineConfig({
     target: "es2022",
     sourcemap: true,
   },
-});
+}));

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,18 +8,116 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..");
 
 const SANDBOX_HOST = process.env.MPP_SANDBOX_HOST || "127.0.0.1";
-const SANDBOX_PORT = process.env.MPP_SANDBOX_PORT || "3042";
-const CONSOLE_PORT = process.env.CONSOLE_PORT || "5173";
-const SANDBOX_URL = `http://${SANDBOX_HOST}:${SANDBOX_PORT}`;
-const CONSOLE_URL = `http://127.0.0.1:${CONSOLE_PORT}`;
+const REQUESTED_SANDBOX_PORT = parsePort(process.env.MPP_SANDBOX_PORT, 3042);
+const REQUESTED_CONSOLE_PORT = parsePort(process.env.CONSOLE_PORT, 5173);
+const STRICT_PORTS =
+  process.env.STRICT_PORTS === "1" || process.env.LOCK_PORTS === "1";
 
 const hasLocalEnv = existsSync(resolve(repoRoot, ".env"));
 const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+
+function parsePort(raw, fallback) {
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(String(raw).trim(), 10);
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535
+    ? parsed
+    : fallback;
+}
+
+function canBindPort(host, port) {
+  return new Promise((resolvePromise) => {
+    const probe = createServer();
+    probe.unref();
+    probe.once("error", (err) => {
+      if (
+        host === "::1" &&
+        (err?.code === "EAFNOSUPPORT" || err?.code === "EADDRNOTAVAIL")
+      ) {
+        resolvePromise(true);
+        return;
+      }
+      resolvePromise(false);
+    });
+    probe.listen(port, host, () => {
+      probe.close(() => resolvePromise(true));
+    });
+  });
+}
+
+async function isPortFree(host, port) {
+  const ipv4Free = await canBindPort(host, port);
+  if (!ipv4Free) return false;
+  if (host === "127.0.0.1") {
+    return canBindPort("::1", port);
+  }
+  return true;
+}
+
+async function findFreePort({
+  host,
+  startPort,
+  locked = false,
+  exclude = new Set(),
+  maxAttempts = 100,
+  label,
+}) {
+  if (locked) {
+    if (exclude.has(startPort) || !(await isPortFree(host, startPort))) {
+      throw new Error(
+        `Locked ${label} port ${startPort} on ${host} is already in use.`,
+      );
+    }
+    return startPort;
+  }
+
+  for (let offset = 0; offset < maxAttempts; offset++) {
+    const candidate = startPort + offset;
+    if (candidate > 65535) break;
+    if (exclude.has(candidate)) continue;
+    if (await isPortFree(host, candidate)) {
+      return candidate;
+    }
+  }
+
+  throw new Error(
+    `Could not find a free ${label} port on ${host} starting at ${startPort} (checked ${maxAttempts} ports).`,
+  );
+}
+
+const resolvedSandboxPort = await findFreePort({
+  host: SANDBOX_HOST,
+  startPort: REQUESTED_SANDBOX_PORT,
+  locked: STRICT_PORTS,
+  label: "MPP Sandbox",
+});
+
+const resolvedConsolePort = await findFreePort({
+  host: "127.0.0.1",
+  startPort: REQUESTED_CONSOLE_PORT,
+  locked: STRICT_PORTS,
+  exclude: new Set([resolvedSandboxPort]),
+  label: "Console UI",
+});
+
+const SANDBOX_PORT = String(resolvedSandboxPort);
+const CONSOLE_PORT = String(resolvedConsolePort);
+const SANDBOX_URL = `http://${SANDBOX_HOST}:${SANDBOX_PORT}`;
+const CONSOLE_URL = `http://127.0.0.1:${CONSOLE_PORT}`;
 
 console.log("");
 console.log("================================================================");
 console.log("  OrbitGuard | Stellar Protocol 30 Interactive Demo Launcher");
 console.log("================================================================");
+if (resolvedSandboxPort !== REQUESTED_SANDBOX_PORT) {
+  console.log(
+    `  Port Notice:     MPP Sandbox port ${REQUESTED_SANDBOX_PORT} busy -> auto-selected ${resolvedSandboxPort}`,
+  );
+}
+if (resolvedConsolePort !== REQUESTED_CONSOLE_PORT) {
+  console.log(
+    `  Port Notice:     Console port ${REQUESTED_CONSOLE_PORT} busy -> auto-selected ${resolvedConsolePort}`,
+  );
+}
 console.log(`  Console UI:      ${CONSOLE_URL}`);
 console.log(`  MPP Sandbox API: ${SANDBOX_URL}`);
 console.log(
@@ -146,6 +245,7 @@ spawnService(
     "127.0.0.1",
     "--port",
     CONSOLE_PORT,
+    "--strictPort",
   ],
   {
     VITE_SANDBOX_PROXY_TARGET: SANDBOX_URL,
@@ -169,6 +269,7 @@ async function waitForHealth() {
         console.log("");
         console.log("[demo] LIVE TESTNET SANDBOX READY!");
         console.log(`  Open Console:       ${CONSOLE_URL}`);
+        console.log(`  MPP Sandbox API:    ${SANDBOX_URL}`);
         console.log(`  OrbitGuardAccount:  ${data?.contracts?.orbitGuardAccount ?? "unknown"}`);
         console.log(`  PqGuardian:         ${data?.contracts?.pqGuardian ?? "unknown"}`);
         console.log("");

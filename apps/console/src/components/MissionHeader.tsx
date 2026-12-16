@@ -42,10 +42,11 @@ export function MissionHeader({
 }: MissionHeaderProps) {
   const isFrozen = account.frozen;
   const isLive = connectionMode === "live";
+  const isRpcReadOnly = connectionMode === "rpc-readonly";
 
   const custodyMode = hasBrowserGuardianKey
     ? "non-custodial"
-    : activeVault?.custodyMode === "external-watch"
+    : activeVault?.custodyMode === "external-watch" || isRpcReadOnly
       ? "watch-only"
       : "sandbox-demo";
 
@@ -86,17 +87,23 @@ export function MissionHeader({
 
           <span
             className={`status-pill ${
-              isLive ? "status-pill--live" : "status-pill--warn"
+              isLive
+                ? "status-pill--live"
+                : isRpcReadOnly
+                  ? "status-pill--rpc"
+                  : "status-pill--warn"
             }`}
             data-testid="sandbox-mode-pill"
           >
-            {isLive ? <SignalIcon /> : <ShieldAlertIcon />}
+            {isLive || isRpcReadOnly ? <SignalIcon /> : <ShieldAlertIcon />}
             <span>
               {isLive
                 ? "LIVE TESTNET"
-                : connectionMode === "connecting"
-                  ? "CONNECTING"
-                  : "SNAPSHOT"}
+                : isRpcReadOnly
+                  ? "TESTNET RPC (READ-ONLY)"
+                  : connectionMode === "connecting"
+                    ? "CONNECTING"
+                    : "VERIFIED SNAPSHOT"}
             </span>
           </span>
 

@@ -787,4 +787,71 @@ describe("OrbitGuard Console V2 — Zero-Scroll Single-Screen Workspace", () => 
       "pq_rotate_and_unfreeze",
     ]);
   });
+
+  it("activates TESTNET RPC (READ-ONLY) mode without local sandbox and guides Default Sandbox users in Backup tab", async () => {
+    const user = userEvent.setup();
+    const baseline = loadVerifiedBaseline();
+    const directRpcMod = await import("../src/lib/directRpc");
+
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(
+      new Error("ECONNREFUSED"),
+    );
+
+    const directSpy = vi
+      .spyOn(directRpcMod, "fetchDirectTestnetSnapshot")
+      .mockImplementation(async (contractId) => ({
+        ...baseline.account,
+        accountContractId: contractId,
+        policy: {
+          ...baseline.account.policy,
+          dailyLimitXlm:
+            contractId === baseline.baseContracts.orbitGuardAccount.contractId
+              ? "100"
+              : "20",
+          maxPerTxXlm:
+            contractId === baseline.baseContracts.orbitGuardAccount.contractId
+              ? "25"
+              : "5",
+        },
+        guardianNonce: "4",
+        ledgerSequence: 6282700,
+      }));
+
+    render(<App />);
+
+    // Hydrates directly into TESTNET RPC (READ-ONLY) mode with zero backend!
+    await waitFor(() => {
+      expect(screen.getByTestId("sandbox-mode-pill")).toHaveTextContent(
+        "TESTNET RPC (READ-ONLY)",
+      );
+    });
+    expect(screen.getByTestId("custody-mode-pill")).toHaveTextContent(
+      "WATCH ONLY",
+    );
+    expect(directSpy).toHaveBeenCalledTimes(1);
+
+    // Open Vaults modal -> Backup tab shows crisp guide callout with one-click jump to Tab 1
+    await user.click(screen.getByTestId("open-vaults-modal-btn"));
+    await user.click(screen.getByTestId("vaults-tab-backup"));
+    expect(
+      screen.getByTestId("backup-no-browser-key-callout"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByTestId("backup-jump-to-create-btn"));
+    expect(screen.getByTestId("vaults-tab-create")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // Switch to Tab 2 -> attach & inspect M1 Base Contract directly via browser Testnet RPC
+    await user.click(screen.getByTestId("vaults-tab-manage"));
+    await user.click(screen.getByRole("button", { name: /Fill M1 Base Contract/i }));
+    await user.click(screen.getByTestId("attach-vault-submit-btn"));
+
+    await waitFor(() => {
+      expect(directSpy).toHaveBeenCalledWith(
+        baseline.baseContracts.orbitGuardAccount.contractId,
+      );
+    });
+    expect(screen.getByTestId("kpi-max-per-tx")).toHaveTextContent("25 XLM");
+  });
 });

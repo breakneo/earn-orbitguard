@@ -231,7 +231,9 @@ export function PolicySettingsModal({
                 ? "Connecting to local Stellar Testnet sandbox..."
                 : connectionMode === "live"
                   ? "Watch-only vault has no guardian key loaded. Import an encrypted key in Vaults or switch to a managed vault."
-                  : "Sandbox offline (Snapshot mode). Run pnpm demo to submit live ML-DSA-65 policy updates to Stellar Testnet."}
+                  : connectionMode === "rpc-readonly"
+                    ? "Live Testnet RPC (Read-Only Preview). Run pnpm demo locally to sign and submit ML-DSA-65 policy updates to Stellar Testnet."
+                    : "Sandbox offline (Snapshot mode). Run pnpm demo to submit live ML-DSA-65 policy updates to Stellar Testnet."}
             </span>
           </div>
         ) : null}
