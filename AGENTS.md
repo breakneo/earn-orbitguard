@@ -11,7 +11,7 @@ OrbitGuard is a Post-Quantum Policy Smart Account for autonomous AI Agent HTTP 4
   - `contracts/orbitguard-account`: CAP-71 delegated-auth smart account enforcing rolling 24h budget (`daily_limit`), per-transaction cap (`max_per_tx`), merchant allowlist (including CAP-84 `MuxedAddress`), and post-quantum emergency freeze / agent key rotation.
 - **TypeScript SDK (`packages/sdk`)**: `@orbitguard/sdk` on `@stellar/stellar-sdk@17.5.0` and `@noble/post-quantum@0.8.0` (`ml_dsa65`). Handles CAP-71 `AddressV2` auth-entry construction, canonical ML-DSA-65 governance digest signing (`prepareGovernanceAction` / `submitSignedGovernanceAction`), XDR `DiagnosticEvent` error decoding, and pure-TS contract deployment from verified Protocol 30 Wasm hashes.
 - **MPP Payment Sandbox & Non-Custodial Relayer (`packages/mpp-sandbox`)**: `@orbitguard/mpp-sandbox` HTTP server (`127.0.0.1:3042`) using `mppx` and the `@stellar/mpp/charge` wire schema extended for Soroban custom contract accounts (`C...`). Maintains a warm per-vault in-memory snapshot cache so `GET /api/health` and `GET /api/account/state` return in `<20ms` (`?refresh=1` triggers a live RPC read). Exposes MPP-protected routes (`/api/market-signal`, `/api/stream-inference`, `/api/untrusted-vendor`, `/api/mpp/custom-charge`), custom probe (`/api/payment/custom`), multi-vault management (`/api/vaults`, `/api/vaults/select`, `/api/vault/provision`, `/api/vault/attach`), non-custodial governance relayer (`/api/governance/prepare`, `/api/governance/submit`), and control endpoints (`/api/health`, `/api/account/state`, `/api/policy/update`, `/api/demo/run-scenario`).
-- **Developer & Ops CLI (`packages/cli`)**: `@orbitguard/cli` (`pnpm orbitguard <command>`, running zero-prebuild via `tsx --conditions=orbitguard-source src/bin.ts`) providing `status`, `init-vault`, `pay <url>`, `freeze`, `unfreeze`, and `rotate-key` with `--json` structured envelopes, local `0600` vault config files (`*.orbitguard.json`), local ML-DSA-65 governance signing, and exit code `2` mapping for on-chain policy rejections.
+- **Developer & Ops CLI (`packages/cli`)**: `@orbitguard/cli` (`pnpm -s orbitguard <command>` / `pnpm orbitguard <command>`, running zero-prebuild via root `tsx --conditions=orbitguard-source packages/cli/src/bin.ts`) providing `status`, `init-vault`, `pay <url>`, `freeze`, `unfreeze`, and `rotate-key` with `--json` structured stdout envelopes, local `0600` vault config files (`*.orbitguard.json`), local ML-DSA-65 governance signing, and preserved exit code `2` mapping for on-chain policy rejections.
 - **Full-Bleed Non-Custodial Strategy Console (`apps/console`)**: `@orbitguard/console` Vite + React 19 + TypeScript full-bleed zero-scroll (`100dvh`) mission-control UI (`127.0.0.1:5173` + GitHub Pages static deployment via `.github/workflows/pages.yml`) with browser-direct Stellar Testnet RPC inspection (`TESTNET RPC (READ-ONLY)` via `apps/console/src/lib/directRpc.ts`), browser-held ML-DSA-65 Non-Custodial Vaults (`VaultsModal` + PBKDF2-SHA256/AES-256-GCM encrypted backups), inline Custom Payment Probe, live budget telemetry, 6 one-click Testnet scenarios, 4-Act Guided Judge Tour, live Policy Settings modal, zero-backend browser-native ML-DSA-65 PQ Lab, and an on-chain audit timeline backed by `docs/deployments.testnet.json`.
 - **Launcher (`scripts/demo.mjs`)**: One-command runner with automatic `net.createServer()` free-port detection (`CONSOLE_PORT || 5173`, `MPP_SANDBOX_PORT || 3042`, `--strictPort`) starting `@orbitguard/mpp-sandbox` and `@orbitguard/console` concurrently with exact URL reporting and graceful `SIGINT`/`SIGTERM` shutdown.
 
@@ -49,11 +49,11 @@ stellar contract build
   ```
   Opens console on `http://127.0.0.1:5173` and sandbox API on `http://127.0.0.1:3042`. If `.env` is absent, ephemeral Testnet accounts are funded via Friendbot and fresh contracts are instantiated from the verified Protocol 30 Wasm hashes recorded in `docs/deployments.testnet.json`.
 
-- **Console Only (Offline / Verified Testnet Snapshot Mode)**:
+- **Console Only (Browser-Direct `TESTNET RPC (READ-ONLY)` with Verified Snapshot Fallback)**:
   ```sh
   pnpm demo:ui
   ```
-  Renders verified Testnet data from `docs/deployments.testnet.json` and keeps the browser-native ML-DSA-65 Inspector fully usable without a running backend.
+  Connects directly from the browser to public Stellar Testnet Soroban RPC (`https://soroban-testnet.stellar.org`) in `TESTNET RPC (READ-ONLY)` mode—inspecting live on-chain balances, budgets, and allowlists, letting users attach any `C...` `OrbitGuardAccount` contract ID in `Vaults`, and keeping the browser-native ML-DSA-65 PQ Lab fully usable without a running backend (falling back to `docs/deployments.testnet.json` `VERIFIED SNAPSHOT` only when offline).
 
 - **Headless CLI 4-Scenario + Key-Rotation Testnet E2E**:
   ```sh
@@ -62,12 +62,12 @@ stellar contract build
 
 - **Developer & Ops CLI (`@orbitguard/cli`)**:
   ```sh
-  pnpm orbitguard status --account CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC --json
-  pnpm orbitguard init-vault --daily 20 --per-tx 5 --out vault.orbitguard.json --json
-  pnpm orbitguard pay http://127.0.0.1:3042/api/market-signal --config vault.orbitguard.json --amount 1.5 --json
-  pnpm orbitguard freeze --config vault.orbitguard.json --json
-  pnpm orbitguard rotate-key --config vault.orbitguard.json --json
-  pnpm orbitguard unfreeze --config vault.orbitguard.json --json
+  pnpm -s orbitguard status --account CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC --json
+  pnpm -s orbitguard init-vault --daily 20 --per-tx 5 --merchant <ALLOWLISTED_MERCHANT_G_ADDRESS> --out vault.orbitguard.json --json
+  pnpm -s orbitguard pay http://127.0.0.1:3042/api/market-signal --config vault.orbitguard.json --amount 1.5 --json
+  pnpm -s orbitguard freeze --config vault.orbitguard.json --json
+  pnpm -s orbitguard rotate-key --config vault.orbitguard.json --json
+  pnpm -s orbitguard unfreeze --config vault.orbitguard.json --json
   ```
 
 ## Key Data & Evidence Files

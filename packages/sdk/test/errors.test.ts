@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { xdr } from "@stellar/stellar-sdk";
+import { Address, xdr } from "@stellar/stellar-sdk";
 import {
+  NATIVE_XLM_SAC_TESTNET,
   OrbitGuardPolicyError,
+  decodeOrbitGuardError,
   formatContractLinks,
   formatTxLinks,
   parseContractError,
@@ -90,6 +92,105 @@ describe("OrbitGuard Error Decoder & Explorer Link Utilities", () => {
       ],
     });
     expect(badSig.code).toBe("INVALID_AGENT_SIG");
+  });
+
+  it("scopes DiagnosticEvent contract error codes by emitting contractId (SAC #10 vs OrbitGuardAccount #10 & PqGuardian)", () => {
+    const accountId =
+      "CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC";
+    const guardianId =
+      "CDHK2DUEM3ZFZCPMRGG3DIZUOPYH6PIBY2NT7U4OFU4F372QILVK4K7G";
+    const tokenId = NATIVE_XLM_SAC_TESTNET;
+
+    const makeScopedDiag = (
+      contractId: string,
+      code: number,
+      detailMessage: string,
+    ) =>
+      new xdr.DiagnosticEvent({
+        inSuccessfulContractCall: false,
+        event: new xdr.ContractEvent({
+          ext: xdr.ExtensionPoint.v0(),
+          contractId: new Address(contractId).toScAddress().contractId,
+          type: xdr.ContractEventType.diagnostic,
+          body: xdr.ContractEventBody.v0(
+            new xdr.ContractEventV0({
+              topics: [
+                xdr.ScVal.scvSymbol("error"),
+                xdr.ScVal.scvError(xdr.ScError.sceContract(code)),
+              ],
+              data: xdr.ScVal.scvVec([xdr.ScVal.scvString(detailMessage)]),
+            }),
+          ),
+        }),
+      });
+
+    // (a) SAC tokenContractId emitting Error(Contract, #10) -> INSUFFICIENT_BALANCE (NEVER INSUFFICIENT_DELEGATES!)
+    const sacBalanceErr = decodeOrbitGuardError("HostError: Error(Contract, #10)", {
+      scope: "account",
+      accountContractId: accountId,
+      guardianContractId: guardianId,
+      tokenContractId: tokenId,
+      diagnosticEvents: [
+        makeScopedDiag(tokenId, 10, "balance is not sufficient to spend"),
+      ],
+    });
+    expect(sacBalanceErr.code).toBe("INSUFFICIENT_BALANCE");
+    expect(sacBalanceErr.contractErrorNumber).toBe(10);
+    expect(sacBalanceErr.isPolicyRejection).toBe(false);
+    expect(sacBalanceErr.reason).toMatch(/balance is insufficient/i);
+
+    // Even when SAC error has no text message, contractId === tokenContractId still maps #10 to INSUFFICIENT_BALANCE
+    const sacBalanceNoMsg = parseContractError("HostError: Error(Contract, #10)", {
+      scope: "account",
+      accountContractId: accountId,
+      tokenContractId: tokenId,
+      diagnosticEvents: [makeScopedDiag(tokenId, 10, "")],
+    });
+    expect(sacBalanceNoMsg.code).toBe("INSUFFICIENT_BALANCE");
+
+    // (b) OrbitGuardAccount emitting Error(Contract, #10) -> INSUFFICIENT_DELEGATES
+    const acctDelegatesErr = parseContractError(
+      "HostError: Error(Auth, InvalidAction)",
+      {
+        scope: "account",
+        accountContractId: accountId,
+        guardianContractId: guardianId,
+        tokenContractId: tokenId,
+        diagnosticEvents: [
+          makeScopedDiag(accountId, 10, "delegated auth missing signers"),
+        ],
+      },
+    );
+    expect(acctDelegatesErr.code).toBe("INSUFFICIENT_DELEGATES");
+    expect(acctDelegatesErr.contractErrorNumber).toBe(10);
+    expect(acctDelegatesErr.isPolicyRejection).toBe(true);
+
+    // (c) OrbitGuardAccount emitting Error(Contract, #4) -> PER_TX_CAP_EXCEEDED
+    const perTxErr = parseContractError("HostError: Error(Auth, InvalidAction)", {
+      scope: "account",
+      accountContractId: accountId,
+      guardianContractId: guardianId,
+      tokenContractId: tokenId,
+      diagnosticEvents: [makeScopedDiag(accountId, 4, "max_per_tx exceeded")],
+    });
+    expect(perTxErr.code).toBe("PER_TX_CAP_EXCEEDED");
+    expect(perTxErr.contractErrorNumber).toBe(4);
+    expect(perTxErr.isPolicyRejection).toBe(true);
+
+    // (d) PqGuardian emitting Error(Contract, #2) -> SIGNATURE_EXPIRED (even under account scope!)
+    const guardianExpired = parseContractError(
+      "HostError: Error(Contract, #2)",
+      {
+        scope: "account",
+        accountContractId: accountId,
+        guardianContractId: guardianId,
+        tokenContractId: tokenId,
+        diagnosticEvents: [makeScopedDiag(guardianId, 2, "signature expired")],
+      },
+    );
+    expect(guardianExpired.code).toBe("SIGNATURE_EXPIRED");
+    expect(guardianExpired.contractErrorNumber).toBe(2);
+    expect(guardianExpired.isPolicyRejection).toBe(true);
   });
 
   it("formats Stellar Expert & Stellar Lab URLs and converts stroops/XLM accurately", () => {

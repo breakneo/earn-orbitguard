@@ -260,6 +260,8 @@ export const liveStellarSettlementAdapter: MppSettlementAdapter = {
         throw new OrbitGuardPolicyError(
           parseContractError(sim.error, {
             scope: "account",
+            accountContractId: expectedFrom,
+            tokenContractId: expectedCurrency,
             diagnosticEvents: sim.events,
           }),
         );
@@ -287,6 +289,8 @@ export const liveStellarSettlementAdapter: MppSettlementAdapter = {
         throw new OrbitGuardPolicyError(
           parseContractError(sim.error, {
             scope: "account",
+            accountContractId: expectedFrom,
+            tokenContractId: expectedCurrency,
             diagnosticEvents: sim.events,
           }),
         );
@@ -311,13 +315,19 @@ export const liveStellarSettlementAdapter: MppSettlementAdapter = {
         ? JSON.stringify(sent.errorResult.toJson())
         : `sendTransaction returned "${sent.status}"`;
       throw new OrbitGuardPolicyError(
-        parseContractError(rawErr, { scope: "account" }),
+        parseContractError(rawErr, {
+          scope: "account",
+          accountContractId: expectedFrom,
+          tokenContractId: expectedCurrency,
+        }),
       );
     }
 
     const confirmed = await pollTransaction(rpcServer, sent.hash, {
       network,
       errorScope: "account",
+      accountContractId: expectedFrom,
+      tokenContractId: expectedCurrency,
     });
 
     return {

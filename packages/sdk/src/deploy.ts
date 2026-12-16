@@ -37,6 +37,9 @@ export interface PollTransactionOptions {
   delayMs?: number;
   network?: StellarNetworkName;
   errorScope?: "account" | "guardian";
+  accountContractId?: string;
+  guardianContractId?: string;
+  tokenContractId?: string;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -54,6 +57,9 @@ export async function pollTransaction(
     delayMs = 1500,
     network = "testnet",
     errorScope = "account",
+    accountContractId,
+    guardianContractId,
+    tokenContractId,
   } = options;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -75,6 +81,9 @@ export async function pollTransaction(
       throw new OrbitGuardPolicyError(
         parseContractError(diag, {
           scope: errorScope,
+          accountContractId,
+          guardianContractId,
+          tokenContractId,
           diagnosticEvents: res.diagnosticEventsXdr,
         }),
       );

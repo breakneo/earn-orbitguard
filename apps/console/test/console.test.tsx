@@ -94,7 +94,10 @@ describe("OrbitGuard Console V2 — Zero-Scroll Single-Screen Workspace", () => 
     );
     const cliCodeSnippet = screen.getByTestId("integrate-code-snippet");
     expect(cliCodeSnippet).toHaveTextContent(baseline.account.accountContractId);
-    expect(cliCodeSnippet).toHaveTextContent("pnpm orbitguard status");
+    expect(cliCodeSnippet).toHaveTextContent(/pnpm -s orbitguard status/);
+    expect(cliCodeSnippet).toHaveTextContent(
+      `--merchant ${baseline.merchants.allowlisted}`,
+    );
 
     await user.click(screen.getByTestId("integrate-tab-sdk"));
     expect(screen.getByTestId("integrate-tab-sdk")).toHaveAttribute(
@@ -829,6 +832,17 @@ describe("OrbitGuard Console V2 — Zero-Scroll Single-Screen Workspace", () => 
       "WATCH ONLY",
     );
     expect(directSpy).toHaveBeenCalledTimes(1);
+
+    // Clicking a read-only sandbox action shows a calm cyan Read-Only Preview notice (NOT a crimson Request Failed error!)
+    await user.click(screen.getByTestId("scenario-btn-allowed_payment"));
+    const execBar = screen.getByTestId("execution-status-bar");
+    expect(execBar).toHaveClass("exec-bar--info");
+    expect(execBar).not.toHaveClass("exec-bar--danger");
+    expect(screen.getByTestId("exec-readonly-badge")).toHaveTextContent(
+      "Read-Only Preview",
+    );
+    expect(within(execBar).queryByText(/Request Failed/i)).not.toBeInTheDocument();
+    expect(within(execBar).getByText(/pnpm demo/i)).toBeInTheDocument();
 
     // Open Vaults modal -> Backup tab shows crisp guide callout with one-click jump to Tab 1
     await user.click(screen.getByTestId("open-vaults-modal-btn"));

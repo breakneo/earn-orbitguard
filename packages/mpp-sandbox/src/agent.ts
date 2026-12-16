@@ -298,6 +298,19 @@ export class OrbitGuardAgentRunner {
         typeof responseBody === "object" && responseBody !== null
           ? (responseBody as Record<string, unknown>)
           : undefined;
+      if (
+        bodyObj?.policyError &&
+        typeof bodyObj.policyError === "object" &&
+        "code" in bodyObj.policyError
+      ) {
+        return {
+          settled: false,
+          httpStatus: response.status,
+          responseBody,
+          policyError: bodyObj.policyError as DecodedOrbitGuardError,
+          events,
+        };
+      }
       const errDetail =
         typeof bodyObj?.detail === "string"
           ? bodyObj.detail
@@ -309,14 +322,22 @@ export class OrbitGuardAgentRunner {
         settled: false,
         httpStatus: response.status,
         responseBody,
-        policyError: parseContractError(errDetail, { scope: "account" }),
+        policyError: parseContractError(errDetail, {
+          scope: "account",
+          accountContractId: this.client.accountContractId,
+          tokenContractId: this.tokenContractId,
+        }),
         events,
       };
     } catch (error) {
       const decoded =
         error instanceof OrbitGuardPolicyError
           ? parseContractError(error)
-          : parseContractError(error, { scope: "account" });
+          : parseContractError(error, {
+              scope: "account",
+              accountContractId: this.client.accountContractId,
+              tokenContractId: this.tokenContractId,
+            });
       return {
         settled: false,
         httpStatus: 402,
