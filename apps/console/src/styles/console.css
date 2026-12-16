@@ -258,6 +258,12 @@ button {
   border-color: var(--accent-border);
 }
 
+.status-pill--rpc {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.38);
+}
+
 .status-pill--warn {
   color: var(--status-warn);
   background: var(--status-warn-bg);
@@ -2073,6 +2079,23 @@ dialog::backdrop {
   border-radius: var(--radius-sm);
   background: var(--bg-surface-inset);
   border: 1px solid var(--border-subtle);
+}
+
+.backup-empty-callout {
+  justify-content: space-between;
+  background: linear-gradient(
+    180deg,
+    rgba(20, 184, 166, 0.08) 0%,
+    var(--bg-surface-inset) 100%
+  );
+  border-color: rgba(45, 212, 191, 0.32);
+}
+
+.backup-empty-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #2dd4bf;
 }
 
 .backup-btn-row {

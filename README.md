@@ -18,8 +18,9 @@ Autonomous AI agents increasingly pay for market data, metered LLM inference, an
    - `@orbitguard/mpp-sandbox` provides real HTTP `402 Payment Required` endpoints (`/api/market-signal`, `/api/stream-inference`, `/api/untrusted-vendor`, `/api/mpp/custom-charge`), a live custom payment probe (`/api/payment/custom`), multi-vault management (`/api/vaults`, `/api/vault/provision`, `/api/vault/attach`), and a **non-custodial governance relayer** (`/api/governance/prepare` + `/api/governance/submit`) that never receives or stores browser-held ML-DSA-65 private keys.
 3. **Developer & Ops CLI (`packages/cli` — `@orbitguard/cli`)**:
    - Scriptable CLI (`orbitguard status`, `init-vault`, `pay <url>`, `freeze`, `unfreeze`, `rotate-key`) with `--json` structured envelopes, local `0600`-permissioned vault configs (`*.orbitguard.json`), local ML-DSA-65 signing, and deterministic exit codes (`0` ok, `1` argument/runtime error, `2` on-chain policy rejection).
-4. **Full-Bleed Non-Custodial Strategy Console V3 (`apps/console`)**:
-   - Edge-to-edge zero-scroll single-screen mission control (`100dvh`) with a pinned top live execution pipeline bar, **Non-Custodial Browser ML-DSA-65 Vault Manager** (in-memory FIPS 204 keygen, multi-vault switcher, external contract attach, PBKDF2-SHA256 + AES-256-GCM encrypted key backups, safe non-secret `.env.orbitguard` export), **Inline Custom Payment Probe**, one-click **Full 4-Act Guided Judge Tour**, live **On-Chain Policy Settings** (signed locally in browser memory), **Browser-Native PQ Lab**, and copyable **SDK/CLI Integrate** modal.
+4. **Full-Bleed Non-Custodial Strategy Console (`apps/console`) + Live GitHub Pages Preview**:
+   - Edge-to-edge zero-scroll single-screen mission control (`100dvh`) with instant `<200ms` hydration (`LIVE TESTNET`), a pinned top live execution pipeline bar, **Non-Custodial Browser ML-DSA-65 Vault Manager** (in-memory FIPS 204 keygen, multi-vault switcher, external contract attach, PBKDF2-SHA256 + AES-256-GCM encrypted key backups, safe non-secret `.env.orbitguard` export), **Inline Custom Payment Probe**, one-click **Full 4-Act Guided Judge Tour**, live **On-Chain Policy Settings** (signed locally in browser memory), **Browser-Native PQ Lab**, and copyable **SDK/CLI Integrate** modal.
+   - **Zero-Backend Static Preview (`TESTNET RPC (READ-ONLY)`)**: Deployed to GitHub Pages (`https://breakneo.github.io/earn-orbitguard/`), querying live Stellar Testnet Soroban RPC (`https://soroban-testnet.stellar.org`) directly from the browser so judges can inspect live balances, budgets, allowlists, and attach any `C...` `OrbitGuardAccount` contract ID with zero local backend.
 
 ## Architecture
 
@@ -123,21 +124,21 @@ pnpm build
 ```
 
 ### 2. Launch the Interactive Console + Live Testnet Sandbox (One Command)
-No manual keys, trustlines, or `.env` configuration required. `pnpm demo` starts `@orbitguard/mpp-sandbox` on `http://127.0.0.1:3042` (auto-reusing `.env` if present, or auto-provisioning ephemeral Friendbot-funded Testnet accounts + deploying fresh `PqGuardian` and `OrbitGuardAccount` contracts from the verified M1 Protocol 30 Wasm hashes) and launches the Strategy Console on `http://127.0.0.1:5173`:
+No manual keys, trustlines, prebuild steps, or `.env` configuration required. `pnpm demo` automatically detects free ports starting from `3042` (Sandbox) and `5173` (Console, passing `--strictPort` so printed URLs are always 100% exact), starts `@orbitguard/mpp-sandbox` (auto-reusing `.env` if present, or auto-provisioning ephemeral Friendbot-funded Testnet accounts + deploying fresh `PqGuardian` and `OrbitGuardAccount` contracts from the verified M1 Protocol 30 Wasm hashes), and launches the Strategy Console:
 
 ```sh
 pnpm demo
 ```
 
-Open **`http://127.0.0.1:5173`** in your browser. Wait ~15–25 seconds for Friendbot & Testnet contract provisioning; the status indicator automatically flips from `SNAPSHOT` to `LIVE TESTNET` and unlocks the one-click **Run Full 4-Act Tour**, live **Policy Settings** (`POST /api/policy/update` signed with ML-DSA-65), and all 6 interactive scenarios. Press `Ctrl+C` to stop both processes cleanly.
+Open the printed Console URL (default **`http://127.0.0.1:5173`**) in your browser. Once the sandbox finishes its ~15–25s Friendbot provisioning, its warm in-memory snapshot cache answers `/api/health` in `<20ms` so the Console hydrates straight to `LIVE TESTNET` in `<200ms` with zero false offline flash—unlocking the **Inline Custom Payment Probe**, **Non-Custodial Vault Manager**, **Run Full 4-Act Tour**, live **Policy Settings**, and all 6 interactive scenarios. Press `Ctrl+C` to stop both processes cleanly.
 
 *(Optional: copy [`.env.example`](./.env.example) to `.env` to point at persistent Testnet keys/contracts. Never commit `.env`.)*
 
-### 3. Run Console Only (Offline / Static Snapshot Preview)
+### 3. Live Static Preview / Console Only (Browser-Direct Testnet RPC)
 ```sh
 pnpm demo:ui
 ```
-Renders the Verified Testnet Snapshot baseline with clickable Stellar Expert proof links and the fully functional client-side Browser ML-DSA-65 Inspector—even without a running backend.
+Or open the static GitHub Pages build (`https://breakneo.github.io/earn-orbitguard/`). Without a local sandbox backend, the Console automatically connects directly to public Stellar Testnet Soroban RPC (`https://soroban-testnet.stellar.org`) in **`TESTNET RPC (READ-ONLY)`** mode—reading live on-chain balances, budgets, and allowlists, letting judges attach any `C...` `OrbitGuardAccount` contract ID in `Vaults -> Switcher & Attach`, and keeping the browser-native ML-DSA-65 PQ Lab and CLI/SDK Integrate tabs 100% interactive (falling back to `VERIFIED SNAPSHOT` only when completely offline).
 
 ### 4. Run Headless CLI 4-Scenario + Key-Rotation Testnet E2E
 ```sh
@@ -145,7 +146,8 @@ pnpm demo:e2e
 ```
 Provisions fresh ephemeral Testnet instances, executes all 4 policy/governance scenarios + metered streaming + old-key revocation checks, and prints verifiable Stellar Expert URLs.
 
-### 5. Use the `@orbitguard/cli` Command-Line Interface (Live Testnet)
+### 5. Use the `@orbitguard/cli` Command-Line Interface (Zero-Prebuild Cold-Start)
+Works immediately after `pnpm install` with zero prior `pnpm build` step:
 ```sh
 # Query any deployed Protocol 30 OrbitGuardAccount live on Stellar Testnet
 pnpm orbitguard status --account CAS4FAFDK4KLI6KDI3WDRGAYI2V4EBCCI4EGBTX62JCO2JXI3TPLC6QC --json

@@ -38,6 +38,7 @@ export function ExecutionStatusBar({
   onCancelTour,
 }: ExecutionStatusBarProps) {
   const isConnecting = connectionMode === "connecting";
+  const isRpcReadOnly = connectionMode === "rpc-readonly";
   const isLiveReady = connectionMode === "live" && demoScenariosReady;
   const isRunning = busyLabel !== null;
 
@@ -172,7 +173,9 @@ export function ExecutionStatusBar({
                   ? "Stellar Testnet Protocol 30 live. Run a custom payment probe, switch to a Non-Custodial Vault, or start the 4-Act Tour."
                   : isConnecting
                     ? "Connecting to local Stellar Testnet sandbox..."
-                    : "Snapshot mode (sandbox offline). Run pnpm demo for live Testnet execution, or open PQ Lab offline."}
+                    : isRpcReadOnly
+                      ? "Live Stellar Testnet RPC (read-only static preview). Inspect any C... vault in Vaults, test ML-DSA-65 in PQ Lab, or run pnpm demo locally."
+                      : "Snapshot mode (sandbox offline). Run pnpm demo for live Testnet execution, or open PQ Lab offline."}
               </span>
             )}
           </div>

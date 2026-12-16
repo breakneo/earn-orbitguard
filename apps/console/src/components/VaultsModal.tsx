@@ -120,6 +120,8 @@ export function VaultsModal({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const isLive = connectionMode === "live";
+  const isRpcReadOnly = connectionMode === "rpc-readonly";
+  const canInspectRpc = isLive || isRpcReadOnly;
   const isConnecting = connectionMode === "connecting";
   const activeBrowserKey = browserVaultKeys[account.accountContractId] ?? null;
 
@@ -167,7 +169,7 @@ export function VaultsModal({
 
   const handleAttachSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!isLive || isAttaching || isBusy) return;
+    if (!canInspectRpc || isAttaching || isBusy) return;
     const addr = attachContractId.trim().toUpperCase();
     if (!STELLAR_CONTRACT_PATTERN.test(addr)) {
       setAttachError(
@@ -196,7 +198,7 @@ export function VaultsModal({
   };
 
   const handleSwitch = async (vaultId: string) => {
-    if (!isLive || switchingVaultId || isBusy) return;
+    if (!canInspectRpc || switchingVaultId || isBusy) return;
     setSwitchingVaultId(vaultId);
     try {
       await onSelectVault(vaultId);
@@ -437,7 +439,9 @@ export function VaultsModal({
                 <span>
                   {isConnecting
                     ? "Connecting to local Testnet sandbox..."
-                    : "Sandbox offline. Run pnpm demo to deploy a live non-custodial Testnet vault."}
+                    : isRpcReadOnly
+                      ? "Connected via read-only browser Stellar Testnet RPC. Switch to Tab 2 to inspect any C... vault live, or run pnpm demo locally to deploy a new Non-Custodial Vault."
+                      : "Sandbox offline. Run pnpm demo to deploy a live non-custodial Testnet vault."}
                 </span>
               </div>
             ) : null}
@@ -600,7 +604,7 @@ export function VaultsModal({
                         }
                         disabled={
                           isActive ||
-                          !isLive ||
+                          !canInspectRpc ||
                           switchingVaultId !== null ||
                           isBusy
                         }
@@ -630,7 +634,8 @@ export function VaultsModal({
               <p className="vendor-toggle-hint">
                 Paste any live Protocol 30 <code className="mono-code">OrbitGuardAccount</code>{" "}
                 contract ID (<code className="mono-code">C...</code>) to inspect live on-chain
-                telemetry directly from Stellar Testnet RPC.
+                telemetry directly from Stellar Testnet RPC
+                {isRpcReadOnly ? " (browser-direct, zero backend required)." : "."}
               </p>
 
               {attachError ? (
@@ -687,7 +692,7 @@ export function VaultsModal({
                 <button
                   type="submit"
                   className="btn-primary btn-compact"
-                  disabled={!isLive || isAttaching || isBusy}
+                  disabled={!canInspectRpc || isAttaching || isBusy}
                   data-testid="attach-vault-submit-btn"
                 >
                   {isAttaching ? "Reading Stellar RPC..." : "Attach Testnet Account"}
@@ -720,59 +725,92 @@ export function VaultsModal({
             ) : null}
 
             <div className="backup-two-col">
-              {/* Export Encrypted Backup */}
-              <div className="backup-card">
-                <h3 className="vault-section-heading">
-                  Export Encrypted Key Backup (AES-256-GCM)
-                </h3>
-                <p className="vendor-toggle-hint">
-                  Encrypts your browser-held ML-DSA-65 seed with Web Crypto{" "}
-                  <code className="mono-code">PBKDF2-SHA256</code> (120,000 iterations) +{" "}
-                  <code className="mono-code">AES-256-GCM</code>.
-                </p>
-                <div className="form-field">
-                  <label htmlFor={exportPassId}>Encryption Passphrase (min 6 chars)</label>
-                  <input
-                    id={exportPassId}
-                    type="password"
-                    value={exportPassphrase}
-                    onChange={(e) => setExportPassphrase(e.target.value)}
-                    placeholder="Enter strong passphrase"
-                    className="text-input"
-                    data-testid="backup-export-passphrase-input"
-                  />
-                </div>
-                <div className="backup-btn-row">
-                  <button
-                    type="button"
-                    className="btn-primary btn-compact"
-                    disabled={!activeBrowserKey}
-                    onClick={() => void handleExportEncrypted()}
-                    data-testid="backup-export-btn"
-                  >
-                    <DownloadIcon />
-                    <span>Encrypt &amp; Download JSON</span>
-                  </button>
-                  {exportedJson ? (
+              {/* Export Encrypted Backup (or crisp guide callout when no browser key yet) */}
+              {activeBrowserKey ? (
+                <div className="backup-card">
+                  <h3 className="vault-section-heading">
+                    Export Encrypted Key Backup (AES-256-GCM)
+                  </h3>
+                  <p className="vendor-toggle-hint">
+                    Encrypts your browser-held ML-DSA-65 seed with Web Crypto{" "}
+                    <code className="mono-code">PBKDF2-SHA256</code> (120,000 iterations) +{" "}
+                    <code className="mono-code">AES-256-GCM</code>.
+                  </p>
+                  <div className="form-field">
+                    <label htmlFor={exportPassId}>Encryption Passphrase (min 6 chars)</label>
+                    <input
+                      id={exportPassId}
+                      type="password"
+                      value={exportPassphrase}
+                      onChange={(e) => setExportPassphrase(e.target.value)}
+                      placeholder="Enter strong passphrase"
+                      className="text-input"
+                      data-testid="backup-export-passphrase-input"
+                    />
+                  </div>
+                  <div className="backup-btn-row">
                     <button
                       type="button"
-                      className="btn-ghost btn-compact"
-                      onClick={() =>
-                        void handleCopy(
-                          "backup-json",
-                          exportedJson,
-                          "Encrypted backup JSON",
-                        )
-                      }
+                      className="btn-primary btn-compact"
+                      onClick={() => void handleExportEncrypted()}
+                      data-testid="backup-export-btn"
                     >
-                      <CopyIcon />
-                      <span>
-                        {copiedId === "backup-json" ? "Copied" : "Copy JSON"}
-                      </span>
+                      <DownloadIcon />
+                      <span>Encrypt &amp; Download JSON</span>
                     </button>
-                  ) : null}
+                    {exportedJson ? (
+                      <button
+                        type="button"
+                        className="btn-ghost btn-compact"
+                        onClick={() =>
+                          void handleCopy(
+                            "backup-json",
+                            exportedJson,
+                            "Encrypted backup JSON",
+                          )
+                        }
+                      >
+                        <CopyIcon />
+                        <span>
+                          {copiedId === "backup-json" ? "Copied" : "Copy JSON"}
+                        </span>
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div
+                  className="backup-card backup-empty-callout"
+                  data-testid="backup-no-browser-key-callout"
+                >
+                  <div className="backup-empty-head">
+                    <KeyIcon width={16} height={16} />
+                    <h3 className="vault-section-heading">
+                      Browser Key Backup Locked (No Non-Custodial Key)
+                    </h3>
+                  </div>
+                  <p className="vendor-toggle-hint">
+                    Active vault{" "}
+                    <strong>{activeVault?.label ?? "Default Sandbox"}</strong> does not
+                    hold a browser-generated ML-DSA-65 private key. Create a{" "}
+                    <strong>Non-Custodial Vault</strong> in Tab 1 to unlock{" "}
+                    <code className="mono-code">PBKDF2-SHA256</code> +{" "}
+                    <code className="mono-code">AES-256-GCM</code> encrypted browser key
+                    backup.
+                  </p>
+                  <div className="backup-btn-row">
+                    <button
+                      type="button"
+                      className="btn-primary btn-compact"
+                      onClick={() => setTab("create")}
+                      data-testid="backup-jump-to-create-btn"
+                    >
+                      <KeyIcon width={14} height={14} />
+                      <span>Create Non-Custodial Vault →</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Import Encrypted Backup */}
               <div className="backup-card">

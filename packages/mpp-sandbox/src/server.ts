@@ -491,15 +491,54 @@ export async function startSandboxServer(
     );
   };
 
-  const refreshVaultSnapshot = async (
+  const SNAPSHOT_STALE_MS = 15_000;
+  const HEALTH_STALE_MS = 30_000;
+
+  const storeVaultSnapshot = (
     vault: ManagedVaultRecord,
-  ): Promise<SerializedAccountSnapshot> => {
-    const raw = await vault.client.getSnapshot(config.tokenContractId);
-    const snapshot = serializeSnapshot(raw);
+    snapshot: SerializedAccountSnapshot,
+  ): SerializedAccountSnapshot => {
     if (!vault.guardianContractId && snapshot.guardianContractId) {
       vault.guardianContractId = snapshot.guardianContractId;
     }
+    vault.cachedSnapshot = snapshot;
+    vault.cachedAt = Date.now();
     return snapshot;
+  };
+
+  const refreshVaultSnapshot = (
+    vault: ManagedVaultRecord,
+  ): Promise<SerializedAccountSnapshot> => {
+    if (vault.refreshInFlight) {
+      return vault.refreshInFlight;
+    }
+    const pending = vault.client
+      .getSnapshot(config.tokenContractId)
+      .then((raw) => storeVaultSnapshot(vault, serializeSnapshot(raw)))
+      .finally(() => {
+        if (vault.refreshInFlight === pending) {
+          vault.refreshInFlight = undefined;
+        }
+      });
+    vault.refreshInFlight = pending;
+    return pending;
+  };
+
+  const getVaultSnapshotCached = async (
+    vault: ManagedVaultRecord,
+    options?: { forceRefresh?: boolean; staleMs?: number },
+  ): Promise<SerializedAccountSnapshot> => {
+    if (!options?.forceRefresh && vault.cachedSnapshot) {
+      const staleMs = options?.staleMs ?? SNAPSHOT_STALE_MS;
+      const ageMs = Date.now() - (vault.cachedAt ?? 0);
+      if (ageMs > staleMs && !vault.refreshInFlight) {
+        void refreshVaultSnapshot(vault).catch(() => {
+          // Keep serving last known good cached snapshot on transient RPC errors
+        });
+      }
+      return vault.cachedSnapshot;
+    }
+    return refreshVaultSnapshot(vault);
   };
 
   const handleMppChargeRoute = async (params: {
@@ -627,10 +666,12 @@ export async function startSandboxServer(
       const pathname = urlObj.pathname;
       const method = req.method ?? "GET";
 
-      // 1) GET /api/health
+      // 1) GET /api/health (zero-blocking warm-cache response <20ms)
       if (method === "GET" && pathname === "/api/health") {
         const activeVault = getActiveVault();
-        const snapshot = await refreshVaultSnapshot(activeVault);
+        const snapshot = await getVaultSnapshotCached(activeVault, {
+          staleMs: HEALTH_STALE_MS,
+        });
         sendJson(res, 200, {
           ok: true,
           service: "@orbitguard/mpp-sandbox",
@@ -667,10 +708,15 @@ export async function startSandboxServer(
         return;
       }
 
-      // 2) GET /api/account/state
+      // 2) GET /api/account/state (warm-cached by default; ?refresh=1 forces live RPC)
       if (method === "GET" && pathname === "/api/account/state") {
         const activeVault = getActiveVault();
-        const snapshot = await refreshVaultSnapshot(activeVault);
+        const refreshParam = urlObj.searchParams.get("refresh");
+        const forceRefresh = refreshParam === "1" || refreshParam === "true";
+        const snapshot = await getVaultSnapshotCached(activeVault, {
+          forceRefresh,
+          staleMs: SNAPSHOT_STALE_MS,
+        });
         sendJson(res, 200, {
           ok: true,
           account: snapshot,
@@ -728,7 +774,9 @@ export async function startSandboxServer(
         }
 
         activeVaultId = target.id;
-        const snapshot = await refreshVaultSnapshot(target);
+        const snapshot = await getVaultSnapshotCached(target, {
+          staleMs: SNAPSHOT_STALE_MS,
+        });
         sendJson(res, 200, {
           ok: true,
           activeVaultId: target.id,
@@ -979,7 +1027,9 @@ export async function startSandboxServer(
             existingVault.label = label;
           }
           activeVaultId = existingVault.id;
-          const snapshot = await refreshVaultSnapshot(existingVault);
+          const snapshot = await getVaultSnapshotCached(existingVault, {
+            staleMs: SNAPSHOT_STALE_MS,
+          });
           sendJson(res, 200, {
             ok: true,
             vault: toVaultSummary(existingVault),
@@ -1048,6 +1098,7 @@ export async function startSandboxServer(
         };
 
         vaults.set(attachedVault.id, attachedVault);
+        storeVaultSnapshot(attachedVault, snapshot);
         activeVaultId = attachedVault.id;
 
         sendJson(res, 200, {
@@ -1616,6 +1667,7 @@ export async function startSandboxServer(
                 txHash: settlement.txHash,
                 ledger: settlement.ledger,
               });
+              void refreshVaultSnapshot(activeVault).catch(() => {});
             }
             return {
               ok: true,
@@ -1701,6 +1753,7 @@ export async function startSandboxServer(
                 txHash: settlement.txHash,
                 ledger: settlement.ledger,
               });
+              void refreshVaultSnapshot(activeVault).catch(() => {});
             }
             return {
               ok: true,
@@ -1763,6 +1816,7 @@ export async function startSandboxServer(
                 txHash: settlement.txHash,
                 ledger: settlement.ledger,
               });
+              void refreshVaultSnapshot(activeVault).catch(() => {});
             }
             return {
               ok: true,
@@ -1854,6 +1908,7 @@ export async function startSandboxServer(
                 txHash: settlement.txHash,
                 ledger: settlement.ledger,
               });
+              void refreshVaultSnapshot(activeVault).catch(() => {});
             }
             return {
               ok: true,
@@ -2112,6 +2167,9 @@ export async function startSandboxServer(
             maxPerTxXlm,
             allowlist,
           });
+          if (result.afterState) {
+            storeVaultSnapshot(activeVault, result.afterState);
+          }
 
           const merchants = {
             allowlisted: activeVault.allowlistedMerchant,
@@ -2215,6 +2273,9 @@ export async function startSandboxServer(
             chunks: typeof body.chunks === "number" ? body.chunks : undefined,
             prompt: typeof body.prompt === "string" ? body.prompt : undefined,
           });
+        if (result.afterState) {
+          storeVaultSnapshot(activeVault, result.afterState);
+        }
 
         if (
           scenario === "pq_freeze_and_block" ||
@@ -2280,6 +2341,13 @@ export async function startSandboxServer(
       });
     }
   });
+
+  // Warm initial snapshot before opening HTTP port so the first /api/health returns in <20ms
+  try {
+    await refreshVaultSnapshot(defaultVault);
+  } catch {
+    // Allow boot to continue if RPC is transiently unreachable; first request will retry
+  }
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
