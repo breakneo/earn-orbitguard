@@ -3,6 +3,8 @@
 **Post-Quantum Policy Smart Account for AI Agent MPP & x402 Payments on Stellar (Protocol 30 "Bell")**
 
 > Built from scratch during **Stellar Hacks: Full Orbit** (Dec 15 – Dec 29, 2026).
+>
+> **[Live Testnet RPC Console](https://breakneo.github.io/earn-orbitguard/)** · **[92s Narrated Demo Video](https://youtu.be/1I2zvivaD2Y)** · **[DoraHacks Submission (#55105)](https://dorahacks.io/build/55105)**
 
 ## What It Does & Who It Is For
 

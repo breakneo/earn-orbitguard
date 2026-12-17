@@ -14,7 +14,8 @@
   - Live E2E Verified `OrbitGuardAccount` (M2): `https://stellar.expert/explorer/testnet/contract/CD3AORDIIYRXO5RT3YIQMNBBN2RVKWVI5EWDMY724LTZXNQQFAXMMDDS`
   - Live E2E Verified `PqGuardian` (M2): `https://stellar.expert/explorer/testnet/contract/CBMW3CXJLQVKOU22WOH4FAVTLWN7VEHYHEH4XIFVS3ZWLI3UTUJTH22G`
   - Live Static Preview (GitHub Pages `TESTNET RPC (READ-ONLY)`): `https://breakneo.github.io/earn-orbitguard/`
-  - DoraHacks / Demo Video Link: `<INSERT_SUBMISSION_OR_VIDEO_URL>`
+  - DoraHacks Official Submission (`Approved`, `Default Track`): `https://dorahacks.io/build/55105`
+  - 92s Narrated & Subtitled Live Demo Video (YouTube): `https://youtu.be/1I2zvivaD2Y`
 
 ## Delivered Evidence Checklist (4-Pillar V4 Architecture)
 
